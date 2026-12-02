@@ -19,6 +19,7 @@ class DistributorModel extends Model
         'email',
         'is_active',
         'uses_manual_po_number',
+        'jenis_mitra',
     ];
 
     protected $casts = [

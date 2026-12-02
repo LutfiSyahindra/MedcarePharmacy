@@ -34,7 +34,8 @@ class StockService
         PenerimaanBarangModel $penerimaan,
         PenerimaanBarangDetailModel $detail,
         ?float $hargaJual = null,
-        ?string $alasanHarga = null
+        ?string $alasanHarga = null,
+        bool $useMargin = true
     ): KartuStokModel {
         $detail->loadMissing(['purchaseOrderDetail.satuanKonversi.satuan', 'obat.satuan']);
         $penerimaan->loadMissing('purchaseOrder');
@@ -42,7 +43,7 @@ class StockService
         $qtyStock = $this->receiptStockQuantity($detail);
         $basePrice = $this->receiptBasePrice($detail);
         $discountAlreadyResolved = in_array($penerimaan->diskon_untuk, ['pasien', 'apotek'], true);
-        $margin = $hargaJual !== null ? $this->marginsService->activeMarginForObat($detail->obat) : null;
+        $margin = $hargaJual !== null && $useMargin ? $this->marginsService->activeMarginForObat($detail->obat) : null;
 
         $movement = $this->recordMovement([
             'branch_id' => $branchId,
@@ -57,7 +58,7 @@ class StockService
             'harga_jual' => $hargaJual,
             'margin_id' => $margin?->id,
             'margin_factor' => $margin?->faktor_jual,
-            'alasan_harga' => $alasanHarga ?: 'Posting penerimaan '.$penerimaan->nomor_penerimaan.' dari PO '.($penerimaan->purchaseOrder->no_po ?? '-'),
+            'alasan_harga' => $alasanHarga ?: 'Posting penerimaan '.$penerimaan->nomor_penerimaan.' dari PO '.($penerimaan->purchaseOrder->no_po ?? '-').($useMargin ? '' : ' - harga jual manual'),
             // Harga beli stok sudah ditetapkan neto atau bruto saat posting.
             // Batch tidak boleh mengurangi diskon yang sama untuk kedua kalinya.
             'diskon' => $discountAlreadyResolved ? 0 : ($detail->diskon ?? 0),
@@ -741,8 +742,10 @@ class StockService
             $sellingPrice = $this->optionalPrice($payload['harga_jual'] ?? null);
             $sellingPriceMatches = ! $separateCostLayer || $sellingPrice === null || (float) $batch->qty <= 0
                 || $this->samePrice((float) $batch->harga_jual, $sellingPrice);
+            $marginMatches = ! $separateCostLayer || ! array_key_exists('margin_id', $payload) || (float) $batch->qty <= 0
+                || (int) $batch->margin_id === (int) $payload['margin_id'];
 
-            if ($isInbound && (! $discountMatches || ! $taxMatches || ! $purchaseCostMatches || ! $otherCostMatches || ! $sellingPriceMatches)) {
+            if ($isInbound && (! $discountMatches || ! $taxMatches || ! $purchaseCostMatches || ! $otherCostMatches || ! $sellingPriceMatches || ! $marginMatches)) {
                 return $this->resolveInboundBatchByIdentity(
                     $payload,
                     $obat,
@@ -822,6 +825,8 @@ class StockService
                 ->where('biaya_lain', $otherCost))
             ->when($matchCost && $sellingPrice !== null, fn ($query) => $query
                 ->where(fn ($prices) => $prices->where('harga_jual', $sellingPrice)->orWhere('qty', '<=', 0)))
+            ->when($matchCost && array_key_exists('margin_id', $payload), fn ($query) => $query
+                ->where(fn ($margins) => $margins->where('margin_id', $payload['margin_id'])->orWhere('qty', '<=', 0)))
             ->lockForUpdate()
             ->first();
 

@@ -24,6 +24,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Yajra\DataTables\Facades\DataTables;
@@ -59,6 +60,7 @@ class PembelianController extends Controller
     public function table(Request $request)
     {
         $validated = $request->validate([
+            'jenis_pembelian' => ['nullable', Rule::in(['purchase_order', 'urgent'])],
             'medicine_search' => ['nullable', 'string', 'max:150'],
             'medicine_id' => ['nullable', 'integer', 'exists:master_obats,id'],
             'date_start' => ['nullable', 'date_format:Y-m-d'],
@@ -70,7 +72,8 @@ class PembelianController extends Controller
             $validated['medicine_search'] ?? null,
             isset($validated['medicine_id']) ? (int) $validated['medicine_id'] : null,
             $validated['date_start'] ?? null,
-            $validated['date_end'] ?? null
+            $validated['date_end'] ?? null,
+            $validated['jenis_pembelian'] ?? null
         );
 
         $summary = collect($Pembelian);
@@ -150,9 +153,12 @@ class PembelianController extends Controller
             ->make(true);
     }
 
-    public function generateNoPO()
+    public function generateNoPO(Request $request)
     {
-        $Pembelian = $this->PembelianService->generatePo();
+        $validated = $request->validate([
+            'jenis_pembelian' => ['nullable', Rule::in(['purchase_order', 'urgent'])],
+        ]);
+        $Pembelian = $this->PembelianService->generatePo($validated['jenis_pembelian'] ?? 'purchase_order');
 
         return response()->json($Pembelian);
     }
@@ -380,12 +386,14 @@ class PembelianController extends Controller
             if ($usesManualNumber) {
                 $this->PembelianService->validateManualPoNumber($request->no_po);
             }
-            $number = $usesManualNumber ? $request->no_po : $this->PembelianService->reservePoNumber();
+            $number = $usesManualNumber ? $request->no_po
+                : $this->PembelianService->reservePoNumber($request->input('jenis_pembelian', 'purchase_order'));
 
             // Insert header
             $po = $this->PembelianService->createPembelian([
                 'no_po' => $number,
-                'distributor_id' => $request->distributor_id,
+                'distributor_id' => $this->purchaseSupplierId($request),
+                'jenis_pembelian' => $request->input('jenis_pembelian', 'purchase_order'),
                 'branch_id' => $branchId,
                 'tanggal_po' => Carbon::createFromFormat('d-m-Y', $request->tanggal)->format('Y-m-d'),
                 'total_estimasi' => $totalEstimasi,
@@ -754,10 +762,18 @@ class PembelianController extends Controller
                 $this->PembelianService->validateManualPoNumber($request->no_po, (int) $id);
             }
 
+            $purchaseType = $request->input('jenis_pembelian', 'purchase_order');
+            $number = $usesManualNumber ? $request->no_po : $existingPo->no_po;
+            if (! $usesManualNumber && ($purchaseType !== $existingPo->jenis_pembelian
+                || ($purchaseType === 'urgent' && ! str_starts_with($number, 'PEM-')))) {
+                $number = $this->PembelianService->reservePoNumber($purchaseType);
+            }
+
             // =========================== UPDATE HEADER ============================
             $po = $this->PembelianService->updatePembelian($id, [
-                'no_po' => $usesManualNumber ? $request->no_po : $existingPo->no_po,
-                'distributor_id' => $request->distributor_id,
+                'no_po' => $number,
+                'distributor_id' => $this->purchaseSupplierId($request),
+                'jenis_pembelian' => $request->input('jenis_pembelian', 'purchase_order'),
                 'branch_id' => $existingPo->branch_id,
                 'tanggal_po' => Carbon::createFromFormat('d-m-Y', $request->tanggal)->format('Y-m-d'),
                 'total_estimasi' => $totalEstimasi,
@@ -930,12 +946,33 @@ class PembelianController extends Controller
         return null;
     }
 
+    private function purchaseSupplierId(Request $request): int
+    {
+        if ($request->input('jenis_pembelian') !== 'urgent') {
+            return (int) $request->distributor_id;
+        }
+
+        // A pharmacy is a separate supplier category, never a distributor option.
+        $pharmacy = DistributorModel::firstOrCreate([
+            'jenis_mitra' => 'apotek',
+            'nama' => $request->input('apotek_nama'),
+        ], [
+            'kode' => 'APT-'.Str::upper(Str::random(16)),
+            'is_active' => true,
+        ]);
+
+        return (int) $pharmacy->id;
+    }
+
     private function validatePurchaseRequest(Request $request, ?int $ignorePurchaseOrderId = null): bool
     {
         $number = $request->input('no_po');
+        $pharmacyName = $request->input('apotek_nama');
         $request->merge([
             'no_po' => is_string($number) ? trim($number) : $number,
+            'apotek_nama' => is_string($pharmacyName) ? trim($pharmacyName) : $pharmacyName,
         ]);
+        $urgent = $request->input('jenis_pembelian') === 'urgent';
 
         $purchaseOrderUniqueRule = 'unique:purchase_orders,no_po';
 
@@ -944,7 +981,7 @@ class PembelianController extends Controller
         }
 
         $distributorId = $request->input('distributor_id');
-        $usesManualNumber = is_scalar($distributorId) && (bool) DistributorModel::query()
+        $usesManualNumber = ! $urgent && is_scalar($distributorId) && (bool) DistributorModel::query()
             ->whereKey($distributorId)->value('uses_manual_po_number');
         $numberRules = $usesManualNumber
             ? ['required', 'string', 'max:50', $purchaseOrderUniqueRule]
@@ -953,7 +990,9 @@ class PembelianController extends Controller
         $validator = Validator::make($request->all(), [
             'no_po' => $numberRules,
             'save_as_draft' => ['sometimes', 'boolean'],
-            'distributor_id' => ['required', 'integer', 'exists:distributors,id'],
+            'jenis_pembelian' => ['sometimes', 'required', Rule::in(['purchase_order', 'urgent'])],
+            'distributor_id' => [Rule::excludeIf($urgent), 'required', 'integer', Rule::exists('distributors', 'id')->where('jenis_mitra', 'distributor')],
+            'apotek_nama' => [Rule::excludeIf(! $urgent), 'required', 'string', 'max:150'],
             'tanggal' => ['required', 'date_format:d-m-Y'],
             'catatan' => ['nullable', 'string'],
             'total_estimasi' => ['required', 'numeric', 'min:0'],
@@ -980,6 +1019,7 @@ class PembelianController extends Controller
             'satuan_id.*' => ['nullable', 'integer', 'min:0'],
         ], [
             'satuan_id.required' => 'Satuan setiap item obat belum selesai dimuat. Silakan tunggu lalu simpan kembali.',
+            'apotek_nama.required' => 'Nama apotek asal wajib diisi untuk pembelian mendesak.',
         ]);
 
         $validator->after(function ($validator) use ($request) {

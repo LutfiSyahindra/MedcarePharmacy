@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const source = fs.readFileSync(path.join(__dirname,
     '../../resources/views/medcare/menu/pembelianPenerimaan/penerimaan/jsMain.blade.php'), 'utf8');
 
-function receiptSave({ mode = 'single', id = '', serialized = 'nomor_faktur=INV-TEST' } = {}) {
+function receiptSave({ mode = 'single', id = '', serialized = 'nomor_faktur=INV-TEST', purchaseType = 'purchase_order' } = {}) {
     const fields = new Map(Object.entries({
         '#penerimaan_id': id,
         '#purchase_order_id': '60',
@@ -26,7 +26,8 @@ function receiptSave({ mode = 'single', id = '', serialized = 'nomor_faktur=INV-
     let dialogResult = { isConfirmed: true };
     const context = vm.createContext({
         URLSearchParams, JSON, Number, String, Object,
-        document: { activeElement: {} },
+        document: { activeElement: {}, getElementById: () => null },
+        currentReceiptPo: { jenis_pembelian: purchaseType },
         receiptSaving: false,
         receiptDirty: false,
         receiptAllowClose: false,
@@ -34,6 +35,7 @@ function receiptSave({ mode = 'single', id = '', serialized = 'nomor_faktur=INV-
         editMode: Boolean(id),
         recalculateReceiveTotals() {},
         collectReceiveStats: () => ({ itemCount: 1, invalidRows: 0 }),
+        updateFormProgress() {},
         serializePenerimaanForm: () => serialized,
         openNextInvoice(poId) { assert.equal(poId, '60'); nextInvoices++; },
         PenerimaanTable: { ajax: { reload() { reloads++; } } },
@@ -73,7 +75,7 @@ function receiptSave({ mode = 'single', id = '', serialized = 'nomor_faktur=INV-
         },
     });
     context.$.ajax = options => requests.push(options);
-    for (const name of ['penerimaanJsonPayload', 'showReceiptSaveError']) {
+    for (const name of ['isUrgentReceipt', 'penerimaanJsonPayload', 'showReceiptSaveError']) {
         const start = source.indexOf(`        function ${name}(`);
         if (start < 0) continue;
         const end = source.indexOf('\n        }', start) + '\n        }'.length;
@@ -112,6 +114,98 @@ function receiptSave({ mode = 'single', id = '', serialized = 'nomor_faktur=INV-
         buttonsDisabled: () => buttonsDisabled,
     };
 }
+
+for (const id of ['', '17']) {
+    test(`urgent receipt ${id ? 'update' : 'creation'} can submit without an invoice`, () => {
+        const form = receiptSave({ id, purchaseType: 'urgent', serialized: 'nomor_faktur=&tanggal_faktur=' });
+        form.fields.set('input[name="nomor_faktur"]', '');
+        form.fields.set('input[name="tanggal_faktur"]', '');
+        form.submit();
+        assert.equal(form.requests.length, 1);
+        assert.equal(form.requests[0].type, id ? 'PUT' : 'POST');
+        assert.equal(form.alerts.length, 0);
+        assert.equal(JSON.parse(form.requests[0].data).nomor_faktur, '');
+    });
+
+    test(`regular receipt ${id ? 'update' : 'creation'} still requires invoice number and date`, () => {
+        for (const field of ['nomor_faktur', 'tanggal_faktur']) {
+            const form = receiptSave({ id });
+            form.fields.set(`input[name="${field}"]`, '');
+            form.submit();
+            assert.equal(form.requests.length, 0);
+            assert.equal(form.alerts[0][0].title, 'Faktur belum lengkap');
+        }
+    });
+}
+
+test('invoice requirements and progress follow the selected purchase type', () => {
+    const state = new Map();
+    const steps = new Map();
+    const context = vm.createContext({
+        currentReceiptPo: { jenis_pembelian: 'urgent' },
+        supplierCompensationAvailable: 0,
+        collectReceiveStats: () => ({ itemCount: 1, invalidRows: 0 }),
+        setProgressStep(selector, status, label) { steps.set(selector, { status, label }); },
+        setInvoiceLockState() {}, invoiceLockMessage() {}, updateReceiveGuidance() {},
+        $(selector) {
+            const element = {
+                val: () => selector === '#purchase_order_id' ? '60' : '',
+                is: () => false,
+                prop(name, value) { state.set(`${selector}:${name}`, value); return element; },
+                text(value) { state.set(`${selector}:text`, value); return element; },
+                toggleClass(name, value) { state.set(`${selector}:${name}`, value); return element; },
+            };
+            return element;
+        },
+    });
+    for (const name of ['isUrgentReceipt', 'updateInvoiceRequirement', 'updateFormProgress']) {
+        const start = source.indexOf(`        function ${name}(`);
+        const end = source.indexOf('\n        }', start) + '\n        }'.length;
+        vm.runInContext(source.slice(start, end), context);
+    }
+
+    context.updateInvoiceRequirement();
+    context.updateFormProgress();
+    assert.equal(state.get('#receiveInvoiceNumber, #receiveInvoiceDateInput:required'), false);
+    assert.equal(state.get('#receiveInvoiceOptionalNotice:d-none'), false);
+    assert.equal(steps.get('#receiveStepInvoice').status, 'is-complete');
+    assert.equal(steps.get('#receiveStepInvoice').label, 'Faktur opsional');
+
+    context.currentReceiptPo = { jenis_pembelian: 'purchase_order' };
+    context.updateInvoiceRequirement();
+    context.updateFormProgress();
+    assert.equal(state.get('#receiveInvoiceNumber, #receiveInvoiceDateInput:required'), true);
+    assert.equal(state.get('#receiveInvoiceOptionalNotice:d-none'), true);
+    assert.equal(steps.get('#receiveStepInvoice').status, 'is-active');
+});
+
+test('a late PB preview cannot overwrite PBM or an existing receipt number', () => {
+    const requests = [];
+    const fields = new Map([['#purchase_order_id', ''], ['#penerimaan_id', '']]);
+    const context = vm.createContext({
+        $(selector) {
+            return { val(value) {
+                if (value === undefined) return fields.get(selector);
+                fields.set(selector, value);
+            } };
+        },
+    });
+    context.$.get = (url, data, callback) => requests.push({ data, callback });
+    const start = source.indexOf('        function previewReceiptNumber(');
+    const end = source.indexOf('\n        }', start) + '\n        }'.length;
+    vm.runInContext(source.slice(start, end), context);
+    context.previewReceiptNumber();
+    fields.set('#purchase_order_id', '60');
+    context.previewReceiptNumber();
+    assert.equal(requests[1].data.purchase_order_id, '60');
+    requests[1].callback('PBM-2026-10-0001');
+    requests[0].callback('PB-2026-10-0001');
+    assert.equal(fields.get('#nomor_penerimaan'), 'PBM-2026-10-0001');
+    fields.set('#penerimaan_id', '17');
+    fields.set('#nomor_penerimaan', 'PBM-2026-10-0017');
+    requests[1].callback('PBM-2026-10-0001');
+    assert.equal(fields.get('#nomor_penerimaan'), 'PBM-2026-10-0017');
+});
 
 for (const [label, mode, button, id] of [
     ['single invoice draft', 'single', 'submitPenerimaanForm', ''],

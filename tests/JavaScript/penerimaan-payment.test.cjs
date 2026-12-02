@@ -116,7 +116,7 @@ function receiptForm(rows, { additionalCost = 0, orderedQty = 10, compensation =
         'invoiceMoneyInput', 'setMoneyInput', 'getMoneyInput', 'setMoneyElement',
         'serializePenerimaanForm', 'paymentStatusFromAmounts', 'conversionText',
         'normalizedPercent', 'normalizedDiscount', 'tieredDiscountNet', 'effectiveTieredDiscount',
-        'escapeHtml', 'receiveGroupQuantities', 'remainingQtyForReceiveRow', 'validReceiveDate',
+        'escapeHtml', 'formatReceiveExpiredDate', 'receiveGroupQuantities', 'remainingQtyForReceiveRow', 'validReceiveDate',
         'collectReceiveStats', 'syncInvoiceTotals',
     ]) {
         const start = source.indexOf(`        function ${name}(`);
@@ -361,15 +361,74 @@ test('editing preserves every batch, including received PO lines with no remaini
     assert.equal(entries[3].detail, null);
 });
 
-test('existing expiry dates keep the DD-MM-YYYY display with or without a lazy date picker', () => {
-    const context = vm.createContext({ formatDateInput: value => value === '2028-10-21' ? '21-10-2028' : value });
-    const start = source.indexOf('        function setReceiveExpiredValue(');
-    const end = source.indexOf('\n        }', start) + '\n        }'.length;
-    vm.runInContext(source.slice(start, end), context);
+test('existing expiry dates keep the DD/MM/YYYY display with or without a lazy date picker', () => {
+    const context = vm.createContext({});
+    for (const name of ['formatReceiveExpiredDate', 'setReceiveExpiredValue']) {
+        const start = source.indexOf(`        function ${name}(`);
+        const end = source.indexOf('\n        }', start) + '\n        }'.length;
+        vm.runInContext(source.slice(start, end), context);
+    }
     let displayed;
     context.setReceiveExpiredValue({ val(value) { displayed = value; } }, '2028-10-21');
-    assert.equal(displayed, '21-10-2028');
+    assert.equal(displayed, '21/10/2028');
     let picked;
     context.setReceiveExpiredValue({ 0: { _flatpickr: { setDate(...args) { picked = args; } } } }, '2028-10-21');
-    assert.deepEqual(picked, ['21-10-2028', false, 'd-m-Y']);
+    assert.deepEqual(picked, ['21/10/2028', false, 'd/m/Y']);
+});
+
+test('typing expiry digits inserts slashes and keeps the cursor usable for edits and deletion', () => {
+    const { context } = receiptForm([]);
+    const start = source.indexOf('        function maskReceiveExpiredDate(');
+    const end = source.indexOf('\n        }', start) + '\n        }'.length;
+    vm.runInContext(source.slice(start, end), context);
+    const input = {
+        value: '', selectionStart: 0,
+        setSelectionRange(start, end) { this.selectionStart = start; this.selectionEnd = end; },
+    };
+    for (const digit of '21102028') {
+        input.value = input.value.slice(0, input.selectionStart) + digit + input.value.slice(input.selectionStart);
+        input.selectionStart++;
+        context.maskReceiveExpiredDate(input);
+    }
+    assert.equal(input.value, '21/10/2028');
+    assert.equal(input.selectionStart, 10);
+    input.value = input.value.slice(0, -1);
+    input.selectionStart--;
+    context.maskReceiveExpiredDate(input);
+    assert.equal(input.value, '21/10/202');
+    assert.equal(input.selectionStart, 9);
+    assert.equal(context.formatReceiveExpiredDate('2028-10-21'), '21/10/2028');
+    assert.equal(context.formatReceiveExpiredDate('21-10-2028'), '21/10/2028');
+    assert.equal(context.formatReceiveExpiredDate('1/2/2028'), '01/02/2028');
+    assert.equal(context.formatReceiveExpiredDate('21102028123'), '21/10/2028');
+});
+
+test('slash formatted expiry validation checks actual days and leap years', () => {
+    const { context } = receiptForm([]);
+    assert.equal(context.validReceiveDate('29/02/2028'), true);
+    for (const value of ['29/02/2027', '31/02/2028', '21/13/2028', '21/10-2028', '21/10/202', '']) {
+        assert.equal(context.validReceiveDate(value), false, value);
+    }
+});
+
+test('expiry picker permits typing and opens through its calendar button on desktop and mobile', () => {
+    const { context } = receiptForm([]);
+    let options;
+    context.flatpickr = (input, config) => { options = config; return { input }; };
+    const start = source.indexOf('        function receiveExpiredDatePicker(');
+    const end = source.indexOf('\n        }', start) + '\n        }'.length;
+    vm.runInContext(source.slice(start, end), context);
+    assert.equal(context.receiveExpiredDatePicker({ readOnly: true }), null);
+    const initialized = {};
+    assert.equal(context.receiveExpiredDatePicker({ _flatpickr: initialized }), initialized);
+    context.receiveExpiredDatePicker({});
+    assert.equal(options.dateFormat, 'd/m/Y');
+    assert.equal(options.allowInput, true);
+    assert.equal(options.clickOpens, false);
+    assert.equal(options.disableMobile, true);
+    const selected = options.parseDate('21/10/2028');
+    assert.equal(selected.getDate(), 21);
+    assert.equal(selected.getMonth(), 9);
+    assert.equal(selected.getFullYear(), 2028);
+    assert.equal(options.parseDate('31/02/2028'), undefined);
 });

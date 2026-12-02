@@ -7,6 +7,7 @@ use App\Models\DistributorModel;
 use App\Support\SidebarPermissions;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\Rule;
 
 class PurchaseOrderSettingController extends Controller
 {
@@ -15,6 +16,7 @@ class PurchaseOrderSettingController extends Controller
         $this->authorizeAccess($request);
 
         $distributors = DistributorModel::query()
+            ->where('jenis_mitra', 'distributor')
             ->orderByDesc('is_active')
             ->orderBy('nama')
             ->get();
@@ -33,7 +35,7 @@ class PurchaseOrderSettingController extends Controller
 
         $validated = $request->validate([
             'manual_distributor_ids' => ['present', 'array', 'max:5000'],
-            'manual_distributor_ids.*' => ['integer', 'distinct', 'exists:distributors,id'],
+            'manual_distributor_ids.*' => ['integer', 'distinct', Rule::exists('distributors', 'id')->where('jenis_mitra', 'distributor')],
         ]);
         $manualIds = collect($validated['manual_distributor_ids'])
             ->map(static fn ($id): int => (int) $id)
@@ -57,7 +59,7 @@ class PurchaseOrderSettingController extends Controller
             'message' => 'Setting nomor PO berhasil disimpan.',
             'summary' => [
                 'manual' => $manualIds->count(),
-                'automatic' => DistributorModel::query()->where('uses_manual_po_number', false)->count(),
+                'automatic' => DistributorModel::query()->where('jenis_mitra', 'distributor')->where('uses_manual_po_number', false)->count(),
             ],
         ]);
     }

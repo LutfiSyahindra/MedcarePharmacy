@@ -63,7 +63,7 @@ class PurchaseOrderItemQuantityTest extends TestCase
         {
             public function __construct(private readonly EloquentCollection $orders) {}
 
-            public function getPembelian(?array $branchIds = null, ?string $medicineSearch = null, ?int $medicineId = null, ?string $dateStart = null, ?string $dateEnd = null)
+            public function getPembelian(?array $branchIds = null, ?string $medicineSearch = null, ?int $medicineId = null, ?string $dateStart = null, ?string $dateEnd = null, ?string $purchaseType = null)
             {
                 return $this->orders;
             }

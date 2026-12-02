@@ -14,6 +14,7 @@ use App\Models\Menu\PembelianPenerimaan\PembelianModel;
 use App\Models\Menu\PembelianPenerimaan\PenerimaanBarangDetailModel;
 use App\Models\Menu\PembelianPenerimaan\PenerimaanBarangModel;
 use App\Models\Menu\Stok\KartuStokModel;
+use App\Models\Menu\Stok\RiwayatHargaModel;
 use App\Models\Menu\Stok\StokBatchModel;
 use App\Models\SatuansModel;
 use App\Models\User;
@@ -27,6 +28,167 @@ use Tests\TestCase;
 class PenerimaanDiscountRecipientTest extends TestCase
 {
     use RefreshDatabase;
+
+    public function test_urgent_receipt_can_mix_manual_final_price_and_margin_per_stock_unit(): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('URGENT-MIXED');
+        $receipt->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+        $receipt->update(['biaya_lain' => 1000, 'nomor_faktur' => null, 'tanggal_faktur' => null]);
+        $group = GolonganModel::create(['kode' => 'URGENT-MG', 'nama' => 'Golongan Mendesak']);
+        $detail->obat->update(['golongan_id' => $group->id]);
+        $margin = MarginsModel::create([
+            'tingkat' => 'golongan', 'reference_id' => $group->id, 'faktor_jual' => 1.2, 'is_active' => true,
+        ]);
+        $second = $detail->replicate()->fill(['no_batch' => 'URGENT-MARGIN']);
+        $second->save();
+
+        $this->actingAs($user)->getJson(route('penerimaan.hargaJualPreview', $receipt->id))
+            ->assertOk()->assertJsonPath('header.jenis_pembelian', 'urgent')
+            ->assertJsonPath('details.0.harga_jual', 11438.6);
+        $this->putJson(route('penerimaan.post', $receipt->id), [
+            'diskon_untuk' => 'pasien',
+            'selling_prices' => [
+                ['detail_id' => $detail->id, 'mode' => 'manual', 'harga_jual' => 12500.25],
+                ['detail_id' => $second->id, 'mode' => 'margin', 'harga_jual' => 1],
+            ],
+        ])->assertOk()
+            ->assertJsonPath('selling_prices.0.mode', 'manual')
+            ->assertJsonPath('selling_prices.0.harga_jual', 12500.25)
+            ->assertJsonPath('selling_prices.0.total_harga_jual', 125002.5)
+            ->assertJsonPath('selling_prices.1.mode', 'margin')
+            ->assertJsonPath('selling_prices.1.harga_jual', 11438.6);
+
+        $manualBatch = $detail->refresh()->stokBatch;
+        $this->assertSame(12500.25, (float) $manualBatch->harga_jual);
+        $this->assertSame(10.0, (float) $manualBatch->qty);
+        $this->assertSame(8550.0, (float) $manualBatch->harga_beli);
+        $this->assertNull($manualBatch->margin_id);
+        $this->assertNull($manualBatch->margin_factor);
+        $this->assertSame($margin->id, $second->refresh()->stokBatch->margin_id);
+        $this->assertDatabaseHas(RiwayatHargaModel::class, [
+            'stok_batch_id' => $manualBatch->id, 'harga_jual_baru' => 12500.25,
+        ]);
+
+        $this->putJson(route('margin.update', $margin->id), [
+            'tingkat' => 'golongan', 'reference_id' => $group->id,
+            'faktor_jual' => 1.5, 'application_scope' => 'existing_products',
+        ])->assertOk();
+        $this->assertSame(12500.25, (float) $manualBatch->refresh()->harga_jual);
+    }
+
+    public function test_urgent_manual_price_does_not_mark_margin_as_used_and_allows_zero(): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('URGENT-ZERO');
+        $receipt->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+        $group = GolonganModel::create(['kode' => 'URGENT-ZERO', 'nama' => 'Golongan Nol']);
+        $detail->obat->update(['golongan_id' => $group->id]);
+        $margin = MarginsModel::create([
+            'tingkat' => 'golongan', 'reference_id' => $group->id, 'faktor_jual' => 1.2, 'is_active' => true,
+        ]);
+
+        $this->actingAs($user)->putJson(route('penerimaan.post', $receipt->id), [
+            'diskon_untuk' => 'apotek',
+            'selling_prices' => [['detail_id' => $detail->id, 'mode' => 'manual', 'harga_jual' => 0]],
+        ])->assertOk()->assertJsonPath('selling_prices.0.harga_jual', 0);
+        $this->assertSame(0.0, (float) $detail->refresh()->stokBatch->harga_jual);
+        $this->assertNull($margin->refresh()->used_at);
+    }
+
+    public function test_urgent_receipt_without_price_choices_defaults_to_margin(): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('URGENT-DEFAULT');
+        $receipt->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+
+        $this->actingAs($user)->putJson(route('penerimaan.post', $receipt->id), ['diskon_untuk' => 'pasien'])
+            ->assertOk()->assertJsonPath('selling_prices.0.mode', 'margin')
+            ->assertJsonPath('selling_prices.0.harga_jual', 9490.5);
+        $this->assertSame(9490.5, (float) $detail->refresh()->stokBatch->harga_jual);
+    }
+
+    public function test_invalid_urgent_selling_price_choices_leave_receipt_and_stock_unchanged(): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('URGENT-INVALID');
+        $receipt->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+        $this->actingAs($user);
+
+        foreach ([null, '', -1, 'bukan angka', [], 10000000000000] as $invalidPrice) {
+            $this->putJson(route('penerimaan.post', $receipt->id), [
+                'diskon_untuk' => 'pasien',
+                'selling_prices' => [['detail_id' => $detail->id, 'mode' => 'manual', 'harga_jual' => $invalidPrice]],
+            ])->assertUnprocessable()->assertJsonValidationErrors('selling_prices.0.harga_jual');
+        }
+        $choice = ['detail_id' => $detail->id, 'mode' => 'manual', 'harga_jual' => 12500];
+        foreach ([
+            [[['detail_id' => $detail->id, 'mode' => 'manual']], 'selling_prices.0.harga_jual'],
+            [[$choice, $choice], 'selling_prices.0.detail_id'],
+            [[[...$choice, 'detail_id' => $detail->id + 100]], 'selling_prices.0.detail_id'],
+            [[[...$choice, 'mode' => 'invalid']], 'selling_prices.0.mode'],
+        ] as [$choices, $error]) {
+            $this->putJson(route('penerimaan.post', $receipt->id), [
+                'diskon_untuk' => 'pasien', 'selling_prices' => $choices,
+            ])->assertUnprocessable()->assertJsonValidationErrors($error);
+        }
+
+        $this->assertSame('draft', $receipt->refresh()->status);
+        $this->assertNull($receipt->diskon_untuk);
+        $this->assertSame(10000.0, (float) $detail->refresh()->harga_beli_stok);
+        $this->assertDatabaseCount('stok_batches', 0);
+        $this->assertDatabaseCount(KartuStokModel::class, 0);
+    }
+
+    public function test_regular_purchase_receipt_rejects_manual_price_override(): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('REGULAR-PRICE');
+
+        $this->actingAs($user)->putJson(route('penerimaan.post', $receipt->id), [
+            'diskon_untuk' => 'pasien',
+            'selling_prices' => [['detail_id' => $detail->id, 'mode' => 'manual', 'harga_jual' => 12500]],
+        ])->assertUnprocessable()->assertJsonValidationErrors('selling_prices');
+        $this->assertSame('draft', $receipt->refresh()->status);
+        $this->assertDatabaseCount('stok_batches', 0);
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('batchPriceModeCases')]
+    public function test_same_price_with_different_margin_tracking_uses_separate_batches(bool $selectBatch, bool $manualFirst): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('URGENT-LAYER');
+        $receipt->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+        $group = GolonganModel::create(['kode' => 'URGENT-LAYER', 'nama' => 'Golongan Batch']);
+        $detail->obat->update(['golongan_id' => $group->id]);
+        $margin = MarginsModel::create([
+            'tingkat' => 'golongan', 'reference_id' => $group->id, 'faktor_jual' => 1.2, 'is_active' => true,
+        ]);
+        $this->actingAs($user)->putJson(route('penerimaan.post', $receipt->id), [
+            'diskon_untuk' => 'pasien', 'selling_prices' => [[
+                'detail_id' => $detail->id, 'mode' => $manualFirst ? 'manual' : 'margin', 'harga_jual' => 11388.6,
+            ]],
+        ])->assertOk();
+        $firstBatch = $detail->refresh()->stokBatch;
+        $nextReceipt = $receipt->refresh()->replicate()->fill([
+            'nomor_penerimaan' => 'PB-URGENT-NEXT', 'status' => 'draft', 'posted_at' => null, 'posted_by' => null,
+        ]);
+        $nextReceipt->save();
+        $nextDetail = $detail->replicate()->fill([
+            'penerimaan_barang_id' => $nextReceipt->id, 'stok_batch_id' => $selectBatch ? $firstBatch->id : null,
+        ]);
+        $nextDetail->save();
+        $this->putJson(route('penerimaan.post', $nextReceipt->id), [
+            'diskon_untuk' => 'pasien', 'selling_prices' => [[
+                'detail_id' => $nextDetail->id, 'mode' => $manualFirst ? 'margin' : 'manual', 'harga_jual' => 11388.6,
+            ]],
+        ])->assertOk();
+        $secondBatch = $nextDetail->refresh()->stokBatch;
+        $this->assertNotSame($firstBatch->id, $secondBatch->id);
+        $this->assertSame($manualFirst ? null : $margin->id, $firstBatch->refresh()->margin_id);
+        $this->assertSame($manualFirst ? $margin->id : null, $secondBatch->margin_id);
+        $this->assertSame(10.0, (float) $firstBatch->qty);
+        $this->assertSame(10.0, (float) $secondBatch->qty);
+    }
+
+    public static function batchPriceModeCases(): array
+    {
+        return [[false, false], [true, false], [false, true], [true, true]];
+    }
 
     public function test_future_margin_change_keeps_old_stock_price_when_receiving_the_same_batch_number(): void
     {

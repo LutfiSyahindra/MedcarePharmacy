@@ -363,6 +363,10 @@
                                 <span>Isi detail barang terlebih dahulu.</span>
                             </div>
 
+                            <p class="text-muted small d-none" id="receiveInvoiceOptionalNotice">
+                                Pembelian mendesak dapat diterima tanpa faktur. Nomor dan tanggal faktur boleh dikosongkan.
+                            </p>
+
                             <div class="receive-invoice-board">
                                 <div class="receive-invoice-main">
                                     <span>Tagihan Bersih</span>

@@ -10,8 +10,10 @@ use App\Models\Menu\PembelianPenerimaan\PenerimaanBarangModel;
 use App\Models\SatuansModel;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 class PenerimaanInvoicePaymentTest extends TestCase
@@ -52,6 +54,33 @@ class PenerimaanInvoicePaymentTest extends TestCase
         $this->actingAs($user);
     }
 
+    public function test_expiry_dates_use_day_first_slashes_on_create_and_update(): void
+    {
+        $payload = $this->invoicePayload([2], 100000, 0);
+        $payload['expired_date'] = ['04/10/2027'];
+        $id = $this->postJson(route('penerimaan.store'), $payload)->assertOk()->json('data.id');
+        $receipt = PenerimaanBarangModel::findOrFail($id);
+        $this->assertSame('2027-10-04', $receipt->details()->firstOrFail()->expired_date->format('Y-m-d'));
+
+        $payload['expired_date'] = ['21/10/2028'];
+        $this->putJson(route('penerimaan.update', $id), $payload)->assertOk();
+        $this->assertSame('2028-10-21', $receipt->details()->firstOrFail()->expired_date->format('Y-m-d'));
+        $this->getJson(route('penerimaan.edit', $id))->assertOk()
+            ->assertJsonPath('header.details.0.expired_date', '2028-10-21T00:00:00.000000Z');
+    }
+
+    public function test_invalid_slash_formatted_expiry_dates_are_rejected(): void
+    {
+        $payload = $this->invoicePayload([2], 100000, 0);
+        foreach (['31/02/2027', '29/02/2027', '12/13/2027', '32/10/2027'] as $date) {
+            $payload['expired_date'] = [$date];
+            $this->postJson(route('penerimaan.store'), $payload)
+                ->assertUnprocessable()->assertJsonValidationErrors('expired_date.0');
+        }
+        $this->assertDatabaseCount('penerimaan_barang', 0);
+        $this->assertDatabaseCount('penerimaan_barang_detail', 0);
+    }
+
     public static function fullyPaidInvoices(): array
     {
         return [
@@ -61,6 +90,103 @@ class PenerimaanInvoicePaymentTest extends TestCase
                 [0.2, 0.3], 1234.56, 1, 617.28, 100.06, 56.90, 574.17,
             ],
         ];
+    }
+
+    public static function absentInvoiceValues(): array
+    {
+        return [
+            'omitted' => [[]],
+            'empty' => [['nomor_faktur' => '', 'tanggal_faktur' => '']],
+            'null' => [['nomor_faktur' => null, 'tanggal_faktur' => null]],
+        ];
+    }
+
+    #[DataProvider('absentInvoiceValues')]
+    public function test_urgent_receipts_can_be_created_and_updated_without_an_invoice(array $invoice): void
+    {
+        $this->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+        $payload = $this->invoicePayload([2], 100000, 0);
+        unset($payload['nomor_faktur'], $payload['tanggal_faktur']);
+        $payload = [...$payload, ...$invoice];
+
+        $id = $this->postJson(route('penerimaan.store'), $payload)->assertOk()->json('data.id');
+        $receipt = PenerimaanBarangModel::findOrFail($id);
+        $number = $receipt->nomor_penerimaan;
+        $this->assertStringStartsWith('PBM-', $number);
+        $this->assertNull($receipt->nomor_faktur);
+        $this->assertNull($receipt->tanggal_faktur);
+        $this->assertEquals(186013.80, (float) $receipt->total_faktur);
+        $this->getJson(route('penerimaan.edit', $id))->assertOk()
+            ->assertJsonPath('po_payload.jenis_pembelian', 'urgent')
+            ->assertJsonPath('header.nomor_faktur', null)
+            ->assertJsonPath('header.tanggal_faktur', null);
+
+        $this->putJson(route('penerimaan.update', $id), $this->invoicePayload([2], 100000, 0))->assertOk();
+        $this->assertSame('INV-INVOICE', $receipt->fresh()->nomor_faktur);
+        $this->assertSame('2026-10-04', $receipt->fresh()->tanggal_faktur->format('Y-m-d'));
+
+        $this->putJson(route('penerimaan.update', $id), $payload)
+            ->assertOk()->assertJsonPath('data.nomor_penerimaan', $number);
+        $this->assertNull($receipt->fresh()->nomor_faktur);
+        $this->assertNull($receipt->fresh()->tanggal_faktur);
+    }
+
+    public static function missingRegularInvoiceFields(): array
+    {
+        return [
+            'number' => [['nomor_faktur']],
+            'date' => [['tanggal_faktur']],
+            'both' => [['nomor_faktur', 'tanggal_faktur']],
+        ];
+    }
+
+    public function test_an_urgent_receipt_without_an_invoice_can_be_posted_to_stock(): void
+    {
+        $this->purchaseOrder->update(['jenis_pembelian' => 'urgent']);
+        $user = $this->purchaseOrder->createdBy;
+        $user->assignRole(Role::firstOrCreate(['name' => 'Admin', 'guard_name' => 'web']));
+        $this->actingAs($user);
+        $payload = $this->invoicePayload([2], 100000, 0);
+        unset($payload['nomor_faktur'], $payload['tanggal_faktur']);
+
+        $id = $this->postJson(route('penerimaan.store'), $payload)->assertOk()->json('data.id');
+        // The receiving-status migration extends the enum only on MySQL.
+        if (DB::getDriverName() === 'sqlite') {
+            DB::statement('PRAGMA ignore_check_constraints = ON');
+        }
+        try {
+            $this->putJson(route('penerimaan.post', $id), ['diskon_untuk' => 'pasien'])->assertOk();
+        } finally {
+            if (DB::getDriverName() === 'sqlite') {
+                DB::statement('PRAGMA ignore_check_constraints = OFF');
+            }
+        }
+
+        $receipt = PenerimaanBarangModel::findOrFail($id);
+        $this->assertSame('posted', $receipt->status);
+        $this->assertNull($receipt->nomor_faktur);
+        $this->assertNull($receipt->tanggal_faktur);
+        $this->assertEquals(2, (float) $receipt->details()->firstOrFail()->stokBatch->qty);
+        $this->get(route('penerimaan.print', $id))->assertOk();
+    }
+
+    #[DataProvider('missingRegularInvoiceFields')]
+    public function test_regular_receipts_require_an_invoice_even_if_the_request_claims_to_be_urgent(array $fields): void
+    {
+        $valid = $this->invoicePayload([2], 100000, 0);
+        $payload = [...$valid, 'jenis_pembelian' => 'urgent'];
+        foreach ($fields as $field) {
+            unset($payload[$field]);
+        }
+
+        $this->postJson(route('penerimaan.store'), $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors($fields);
+        $this->assertDatabaseCount('penerimaan_barang', 0);
+
+        $id = $this->postJson(route('penerimaan.store'), $valid)->assertOk()->json('data.id');
+        $this->putJson(route('penerimaan.update', $id), $payload)
+            ->assertUnprocessable()->assertJsonValidationErrors($fields);
+        $this->assertSame('INV-INVOICE', PenerimaanBarangModel::findOrFail($id)->nomor_faktur);
     }
 
     #[DataProvider('fullyPaidInvoices')]

@@ -355,13 +355,41 @@
             };
         }
 
+        function formatReceiveExpiredDate(value) {
+            const text = String(value || '').trim();
+            const iso = /^(\d{4})-(\d{2})-(\d{2})(?:$|[T\s])/.exec(text);
+            if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+
+            const date = /^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/.exec(text);
+            if (date) return `${date[1].padStart(2, '0')}/${date[2].padStart(2, '0')}/${date[3]}`;
+
+            const digits = text.replace(/\D/g, '').slice(0, 8);
+            return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join('/');
+        }
+
+        function maskReceiveExpiredDate(input) {
+            const text = input.value;
+            const cursor = input.selectionStart ?? text.length;
+            const digitsBeforeCursor = text.slice(0, cursor).replace(/\D/g, '').length;
+            const formatted = formatReceiveExpiredDate(text);
+            input.value = formatted;
+
+            let position = 0;
+            let digits = 0;
+            while (position < formatted.length && digits < digitsBeforeCursor) {
+                if (/\d/.test(formatted[position])) digits++;
+                position++;
+            }
+            input.setSelectionRange(position, position);
+        }
+
         function setReceiveExpiredValue(input, value) {
             let picker = input[0]?._flatpickr;
-            let formatted = value ? formatDateInput(value) : '';
+            let formatted = value ? formatReceiveExpiredDate(value) : '';
 
             if (picker) {
                 if (formatted) {
-                    picker.setDate(formatted, false, 'd-m-Y');
+                    picker.setDate(formatted, false, 'd/m/Y');
                 } else {
                     picker.clear(false);
                 }
@@ -377,6 +405,7 @@
             let batchInput = row.find('input[name="no_batch[]"]');
             let expiredInput = row.find('input[name="expired_date[]"]');
             let hint = row.find('.receive-batch-mode');
+            row.find('.receive-expired-calendar').prop('disabled', Boolean(meta.id));
             let rowDiscount = effectiveTieredDiscount(
                 row.find('[name="diskon_1[]"]').val(),
                 row.find('[name="diskon_2[]"]').val(),
@@ -534,10 +563,31 @@
                 .prop('disabled', locked);
         }
 
+        function isUrgentReceipt() {
+            return currentReceiptPo?.jenis_pembelian === 'urgent';
+        }
+
+        function updateInvoiceRequirement() {
+            let urgent = isUrgentReceipt();
+            $('#receiveInvoiceNumber, #receiveInvoiceDateInput').prop('required', !urgent);
+            $('label[for="receiveInvoiceNumber"]').text(urgent ? 'Nomor Faktur (opsional)' : 'Nomor Faktur');
+            $('label[for="receiveInvoiceDateInput"]').text(urgent ? 'Tanggal Faktur (opsional)' : 'Tanggal Faktur');
+            $('#receiveInvoiceOptionalNotice').toggleClass('d-none', !urgent);
+        }
+
+        function previewReceiptNumber() {
+            let poId = $('#purchase_order_id').val() || '';
+            $.get('{{ route("penerimaan.generateNoPenerimaan") }}', { purchase_order_id: poId }, function(response) {
+                if (!$('#penerimaan_id').val() && String($('#purchase_order_id').val() || '') === String(poId)) {
+                    $('#nomor_penerimaan').val(response);
+                }
+            });
+        }
+
         function updateFormProgress(itemStats = null) {
             let hasPo = Boolean($('#purchase_order_id').val());
-            let hasInvoice = Boolean($('input[name="nomor_faktur"]').val()?.trim()) &&
-                Boolean($('input[name="tanggal_faktur"]').val()?.trim());
+            let hasInvoice = isUrgentReceipt() || (Boolean($('input[name="nomor_faktur"]').val()?.trim()) &&
+                Boolean($('input[name="tanggal_faktur"]').val()?.trim()));
             itemStats ??= collectReceiveStats();
             let hasValidItem = itemStats.itemCount > 0 && itemStats.invalidRows === 0;
             let itemState = '';
@@ -563,7 +613,8 @@
                 hasValidItem ? `${itemStats.itemCount} item lengkap` : (itemStats.itemCount > 0 ?
                     'Lengkapi batch/expired' : (hasPo ? 'Isi qty diterima' : 'Menunggu PO')));
             setProgressStep('#receiveStepInvoice', invoiceState,
-                hasInvoice && hasValidItem ? 'Faktur siap' : (hasValidItem ? 'Siap diisi' : 'Menunggu detail'));
+                hasInvoice && hasValidItem ? (isUrgentReceipt() ? 'Faktur opsional' : 'Faktur siap') :
+                    (hasValidItem ? 'Siap diisi' : 'Menunggu detail'));
 
             setInvoiceLockState(!hasValidItem, invoiceLockMessage(hasPo, itemStats));
             let canUseCompensation = hasValidItem && supplierCompensationAvailable > 0;
@@ -588,6 +639,7 @@
             receiptDirty = false;
             receiptAllowClose = false;
             currentReceiptPo = null;
+            updateInvoiceRequirement();
             receiveRowFilter = 'all';
             $('#receiveRowFilter').val('all');
             $('#receiveSaveStatus').removeClass('is-dirty is-saving is-saved is-error')
@@ -643,9 +695,7 @@
             updateFormProgress();
 
             if (generateNumber) {
-                $.get('{{ route("penerimaan.generateNoPenerimaan") }}', function(response) {
-                    $('#nomor_penerimaan').val(response);
-                });
+                previewReceiptNumber();
             }
         }
 
@@ -657,7 +707,9 @@
                     pendingInvoiceMode = '';
                     applyPurchaseOrder(pendingReceiptPo);
                     renderPoDetails(pendingReceiptPo);
-                    $('#receiveInvoiceModeNotice').removeClass('d-none').text(receiptInvoiceMode === 'split'
+                    $('#receiveInvoiceModeNotice').removeClass('d-none').text(receiptInvoiceMode === 'none'
+                        ? 'Tanpa Faktur: seluruh sisa qty pembelian sudah terisi. Periksa qty dan batch sebelum menyimpan. Nomor dan tanggal faktur boleh dikosongkan.'
+                        : receiptInvoiceMode === 'split'
                         ? 'Pecah Faktur: isi hanya barang dan qty pada faktur ini. Qty 0 tidak disimpan. Sisa PO tersedia untuk faktur berikutnya; setiap faktur memiliki batch, pembayaran, dan posting sendiri.'
                         : 'Satu faktur: seluruh sisa qty PO sudah terisi. Periksa qty, batch, dan rincian faktur sebelum menyimpan.');
                     $('#submitPenerimaanNextInvoice').toggleClass('d-none', receiptInvoiceMode !== 'split');
@@ -722,6 +774,11 @@
             $('#purchase_order_id').val(po.id);
             $('#purchase_order_revision').val(po.revision || 0);
             $('#receive_selected_po').val(po.no_po || '-');
+            updateInvoiceRequirement();
+            if (!$('#penerimaan_id').val()) {
+                if (isUrgentReceipt()) invoiceDateControl.clear(false);
+                previewReceiptNumber();
+            }
             renderPoSummary(po);
             renderReceivedInvoices(po.received_invoices || []);
         }
@@ -874,7 +931,10 @@
                 { data: 'no_po', render: (value, type, row) => type === 'display' ? `
                     <div class="receive-po-picker-reference"><span><i class="mdi mdi-file-document-outline"></i></span>
                         <strong>${highlightPickerText(value, pickerOrderQuery)}</strong></div>
-                    <span class="receive-po-picker-approved"><i class="mdi mdi-check-circle-outline"></i> ${row.status === 'diterima_sebagian' ? 'Diterima sebagian' : 'Disetujui'}</span>` : value },
+                    <div class="receive-po-picker-badges">
+                        ${row.jenis_pembelian === 'urgent' ? '<span class="receive-po-picker-urgent"><i class="mdi mdi-lightning-bolt-outline" aria-hidden="true"></i> Pembelian Mendesak</span>' : ''}
+                        <span class="receive-po-picker-approved"><i class="mdi mdi-check-circle-outline"></i> ${row.status === 'diterima_sebagian' ? 'Diterima sebagian' : 'Disetujui'}</span>
+                    </div>` : value },
                 { data: 'supplier', render: (value, type, row) => type === 'display'
                     ? `<strong class="receive-po-picker-supplier">${highlightPickerText(value, pickerOrderQuery)}</strong>
                         <small class="receive-po-picker-branch"><i class="mdi mdi-map-marker-outline"></i> ${highlightPickerText(row.branch, pickerOrderQuery)}</small>`
@@ -924,6 +984,10 @@
         }
 
         function updatePickerSelection() {
+            let canReceiveWithoutInvoice = pickerSelection?.jenis_pembelian === 'urgent';
+            if (pickerInvoiceMode === 'none' && !canReceiveWithoutInvoice) pickerInvoiceMode = '';
+            $('#receiveInvoiceNoneOption').toggleClass('d-none', !canReceiveWithoutInvoice);
+            $('.receive-invoice-option-grid').toggleClass('has-no-invoice', canReceiveWithoutInvoice);
             $('#receivePoPickerSelection').text(pickerSelection
                 ? `${pickerSelection.no_po} · ${pickerSelection.supplier}`
                 : 'Belum ada pembelian dipilih');
@@ -937,7 +1001,8 @@
                 : 'Pilih cara pencatatan faktur untuk PO terpilih.');
             $('input[name="receive_invoice_mode"]').prop('disabled', pickerBusy || !pickerSelection)
                 .each(function() {
-                    $(this).prop('checked', this.value === pickerInvoiceMode);
+                    $(this).prop('disabled', pickerBusy || !pickerSelection || (this.value === 'none' && !canReceiveWithoutInvoice))
+                        .prop('checked', this.value === pickerInvoiceMode);
                 });
             $('.receive-invoice-option').each(function() {
                 $(this).toggleClass('is-selected', $(this).find('input').is(':checked'));
@@ -1064,6 +1129,7 @@
                 .done(function(detail) {
                     pickerDetail = detail;
                     $('#receivePickerDetailNumber').text(detail.no_po || '-');
+                    $('#receivePickerDetailUrgent').toggleClass('d-none', detail.jenis_pembelian !== 'urgent');
                     $('#receivePickerDetailSupplier').text(detail.supplier || '-');
                     $('#receivePickerDetailBranch').text(detail.branch || '-');
                     $('#receivePickerDetailDate').text(formatDateDisplay(detail.tanggal_po));
@@ -1108,6 +1174,11 @@
                     if (!po.can_create_receipt) {
                         pickerSelection = null;
                         showPickerMessage('Pembelian ini sudah berubah atau tidak lagi tersedia. Muat ulang daftar pembelian.', true);
+                        return;
+                    }
+                    if (pickerInvoiceMode === 'none' && po.jenis_pembelian !== 'urgent') {
+                        pickerSelection = po;
+                        showPickerMessage('Jenis pembelian sudah berubah. Pilih kembali cara pencatatan faktur.', true);
                         return;
                     }
                     pendingReceiptPo = po;
@@ -1242,7 +1313,7 @@
 
         function detailRowTemplate(item, existing = null) {
             let maxQty = Number(item.outstanding_qty || 0);
-            let qtyValue = existing ? Number(existing.qty_diterima || 0) : receiptInvoiceMode === 'single' ? maxQty : 0;
+            let qtyValue = existing ? Number(existing.qty_diterima || 0) : ['single', 'none'].includes(receiptInvoiceMode) ? maxQty : 0;
             let harga = existing ? Number(existing.harga_beli || 0) : Number(item.harga_estimasi || 0);
             let diskon1 = normalizedDiscount(existing?.diskon_1 ?? existing?.diskon ?? item.diskon_1 ?? 0);
             let diskon2 = normalizedDiscount(existing?.diskon_2 ?? item.diskon_2 ?? 0);
@@ -1250,7 +1321,7 @@
             let diskon = effectiveTieredDiscount(diskon1, diskon2, diskon3);
             let ppn = existing ? Number(existing.ppn || 0) : Number(item.ppn ?? 11);
             let batch = existing ? (existing.no_batch || '') : '';
-            let expired = existing && existing.expired_date ? formatDateInput(existing.expired_date) : '';
+            let expired = existing && existing.expired_date ? formatReceiveExpiredDate(existing.expired_date) : '';
             let selectedBatchId = existing ? (existing.stok_batch_id || '') : '';
             let batchOptions = Array.isArray(item.batch_options) ? [...item.batch_options] : [];
             let conversion = Number(item.konversi || existing?.konversi_satuan || 1) || 1;
@@ -1331,10 +1402,17 @@
                         </div>
                     </td>
                     <td data-mobile-label="Expired Date">
-                        <input type="text" class="form-control form-control-sm receive-expired-date"
-                            name="expired_date[]" value="${escapeHtml(expired)}" placeholder="DD-MM-YYYY"
-                            aria-label="Tanggal kedaluwarsa ${escapeHtml(item.nama_obat)}">
-                        <small class="receive-field-note">Wajib untuk batch baru.</small>
+                        <div class="receive-expired-control">
+                            <input type="text" class="form-control form-control-sm receive-expired-date"
+                                name="expired_date[]" value="${escapeHtml(expired)}" placeholder="DD/MM/YYYY"
+                                inputmode="numeric" maxlength="10" autocomplete="off"
+                                aria-label="Tanggal kedaluwarsa ${escapeHtml(item.nama_obat)}, DD/MM/YYYY">
+                            <button type="button" class="btn btn-sm btn-outline-secondary receive-expired-calendar"
+                                aria-label="Pilih tanggal kedaluwarsa ${escapeHtml(item.nama_obat)}" title="Pilih tanggal kedaluwarsa">
+                                <i class="mdi mdi-calendar-blank-outline" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <small class="receive-field-note">Ketik DD/MM/YYYY atau pilih kalender. Wajib untuk batch baru.</small>
                     </td>
                     <td data-mobile-label="Harga Beli">
                         <input type="text" class="form-control form-control-sm receive-price" name="harga_beli[]"
@@ -1480,17 +1558,35 @@
             recalculateReceiveTotals();
         }
 
-        $(document).on('focusin', '.receive-expired-date', function() {
-            if (this.readOnly || this._flatpickr) return;
-            flatpickr(this, {
-                dateFormat: 'd-m-Y', allowInput: true,
+        function receiveExpiredDatePicker(input) {
+            if (input.readOnly) return null;
+            if (input._flatpickr) return input._flatpickr;
+            return flatpickr(input, {
+                dateFormat: 'd/m/Y', allowInput: true, clickOpens: false, disableMobile: true,
                 parseDate: function(value) {
                     if (!validReceiveDate(value)) return undefined;
-                    let [day, month, year] = value.split('-').map(Number);
+                    let [day, month, year] = value.split(/[/-]/).map(Number);
                     return new Date(year, month - 1, day);
                 },
+                onChange: recalculateReceiveTotals,
                 onClose: recalculateReceiveTotals
-            }).open();
+            });
+        }
+
+        $(document).on('focusin', '.receive-expired-date', function() {
+            receiveExpiredDatePicker(this);
+        });
+
+        $(document).on('input change', '.receive-expired-date', function() {
+            if (!this.readOnly) maskReceiveExpiredDate(this);
+        });
+
+        $(document).on('click', '.receive-expired-calendar', function() {
+            const input = $(this).siblings('.receive-expired-date')[0];
+            const picker = receiveExpiredDatePicker(input);
+            if (!picker) return;
+            if (validReceiveDate(input.value)) picker.setDate(input.value, false, 'd/m/Y');
+            picker.open();
         });
 
         function receiveGroupQuantities() {
@@ -1524,10 +1620,10 @@
         }
 
         function validReceiveDate(value) {
-            let match = /^(\d{2})-(\d{2})-(\d{4})$/.exec(value || '');
+            let match = /^(\d{2})([/-])(\d{2})\2(\d{4})$/.exec(value || '');
             if (!match) return false;
-            let date = new Date(Date.UTC(Number(match[3]), Number(match[2]) - 1, Number(match[1])));
-            return date.getUTCFullYear() === Number(match[3]) && date.getUTCMonth() + 1 === Number(match[2])
+            let date = new Date(Date.UTC(Number(match[4]), Number(match[3]) - 1, Number(match[1])));
+            return date.getUTCFullYear() === Number(match[4]) && date.getUTCMonth() + 1 === Number(match[3])
                 && date.getUTCDate() === Number(match[1]);
         }
 
@@ -1573,7 +1669,7 @@
                 let missingBatch = qty > 0 && !batch;
                 let issue = invalidQty ? 'Qty seluruh batch melebihi sisa PO atau kurang dari 0.'
                     : missingBatch ? 'Lengkapi nomor batch.'
-                    : invalidDate ? 'Periksa expired date (DD-MM-YYYY).' : '';
+                    : invalidDate ? 'Periksa expired date (DD/MM/YYYY).' : '';
                 row.find('.receive-qty').toggleClass('is-invalid', invalidQty).attr('aria-invalid', String(invalidQty));
                 row.find('input[name="no_batch[]"]').toggleClass('is-invalid', missingBatch).attr('aria-invalid', String(missingBatch));
                 row.find('input[name="expired_date[]"]').toggleClass('is-invalid', invalidDate).attr('aria-invalid', String(invalidDate));
@@ -1943,11 +2039,17 @@
             </span>`);
         }
 
+        function renderReceiveUrgentBadge(row) {
+            return row.jenis_pembelian === 'urgent'
+                ? '<span class="receive-urgent-badge"><i class="mdi mdi-lightning-bolt-outline" aria-hidden="true"></i> Penerimaan Mendesak</span>'
+                : '';
+        }
+
         function renderReceiveMedicineCard(row) {
             // Receipt text is escaped by the DataTables endpoint; actions are its trusted HTML.
             return `<article class="receive-medicine-result-card">
                 <header class="receive-medicine-result-card-header">
-                    <div><small>Nomor penerimaan</small><h6>${row.nomor_penerimaan || '-'}</h6></div>
+                    <div><small>Nomor penerimaan</small><h6>${row.nomor_penerimaan || '-'}</h6>${renderReceiveUrgentBadge(row)}</div>
                     ${statusBadge(row.status)}
                 </header>
                 <dl class="receive-medicine-receipt-meta">
@@ -2033,7 +2135,9 @@
                 },
                 {
                     data: 'nomor_penerimaan',
-                    render: data => `<span class="purchase-po-number"><i class="mdi mdi-receipt-text-outline"></i>${escapeHtml(data)}</span>`
+                    render: (data, type, row) => type === 'display'
+                        ? `<span class="purchase-po-number"><i class="mdi mdi-receipt-text-outline"></i>${escapeHtml(data)}</span>${renderReceiveUrgentBadge(row)}`
+                        : data
                 },
                 {
                     data: 'no_po',
@@ -2389,7 +2493,7 @@
                 return;
             }
 
-            if (!$('input[name="nomor_faktur"]').val()?.trim() || !$('input[name="tanggal_faktur"]').val()?.trim()) {
+            if (!isUrgentReceipt() && (!$('input[name="nomor_faktur"]').val()?.trim() || !$('input[name="tanggal_faktur"]').val()?.trim())) {
                 updateFormProgress();
                 document.getElementById('receiveInvoiceSection')?.scrollIntoView({
                     behavior: 'smooth',
@@ -2652,13 +2756,53 @@
             });
         };
 
-        function renderHargaJualPreview(preview) {
+        function receiptSellingPrice(item, choice) {
+            if (choice?.mode !== 'manual') {
+                return { mode: 'margin', price: Number(item.harga_jual), total: Number(item.total_harga_jual), valid: true };
+            }
+
+            const rawPrice = String(choice.harga_jual ?? '').trim();
+            const price = Number(rawPrice);
+            const valid = rawPrice !== '' && Number.isFinite(price) && price >= 0 && price <= 9999999999999.99;
+            return {
+                mode: 'manual', price: valid ? roundMoney(price) : 0,
+                total: valid ? roundMoney(roundMoney(price) * Number(item.qty_satuan_terkecil)) : 0, valid
+            };
+        }
+
+        function collectReceiptSellingPriceChoices(container) {
+            const choices = {};
+            container.find('.receive-selling-mode').each(function() {
+                const row = $(this).closest('tr');
+                choices[row.data('detail-id')] = {
+                    mode: this.value,
+                    harga_jual: row.find('.receive-selling-manual').val()
+                };
+            });
+            return choices;
+        }
+
+        function receiptSellingPricePayload(preview, choices) {
+            if (preview.header?.jenis_pembelian !== 'urgent') return {};
+
+            return { selling_prices: (preview.details || []).map(function(item) {
+                const selected = receiptSellingPrice(item, choices[item.detail_id]);
+                if (!selected.valid) throw new Error(`Isi harga jual manual yang valid untuk ${item.nama_obat}.`);
+                return {
+                    detail_id: item.detail_id, mode: selected.mode,
+                    ...(selected.mode === 'manual' ? { harga_jual: selected.price } : {})
+                };
+            }) };
+        }
+
+        function renderHargaJualPreview(preview, priceChoices = {}) {
             let header = preview.header || {};
             let details = preview.details || [];
+            const isUrgent = header.jenis_pembelian === 'urgent';
             let missingMargin = Number(preview.summary?.missing_margin_count || 0);
             let discountForPatient = header.diskon_untuk === 'pasien';
             let totalPurchase = details.reduce((total, item) => total + Number(item.total_harga_beli_include_ppn || item.total_harga_beli || 0), 0);
-            let totalSelling = details.reduce((total, item) => total + Number(item.total_harga_jual || 0), 0);
+            let totalSelling = details.reduce((total, item) => total + receiptSellingPrice(item, isUrgent ? priceChoices[item.detail_id] : null).total, 0);
             let totalStockQty = details.reduce((total, item) => total + Number(item.qty_satuan_terkecil || 0), 0);
             const detailsOpenAttribute = window.matchMedia('(min-width: 768px)').matches ? ' open' : '';
             let discountExplanation = discountForPatient
@@ -2670,6 +2814,9 @@
                 golongan: 'Golongan'
             };
             let rows = details.map(function(item) {
+                const selected = receiptSellingPrice(item, isUrgent ? priceChoices[item.detail_id] : null);
+                const manual = selected.mode === 'manual';
+                const manualValue = priceChoices[item.detail_id]?.harga_jual ?? item.harga_jual;
                 const marginLevel = marginLevelLabels[item.margin_tingkat] || 'Margin';
                 const marginReference = item.margin_reference || '';
                 let marginBadge = item.has_margin
@@ -2677,7 +2824,7 @@
                     : '<span class="badge bg-warning bg-opacity-10 text-warning">Faktor 1</span>';
 
                 return `
-                    <tr>
+                    <tr data-detail-id="${escapeHtml(item.detail_id)}">
                         <td class="text-start" data-mobile-label="Obat">
                             <strong>${escapeHtml(item.nama_obat)}</strong>
                             <small class="d-block text-muted">${escapeHtml(item.kode_obat)} - ${escapeHtml(item.golongan)}</small>
@@ -2715,10 +2862,24 @@
                             <small class="d-block text-muted">${discountForPatient ? 'Masuk HPP stok' : 'Menjadi margin apotek'}</small>
                         </td>
                         <td class="text-end" data-mobile-label="Harga jual">
-                            <strong>${formatRupiah(item.harga_jual)}</strong>
+                            ${isUrgent ? `
+                                <div class="receive-selling-controls">
+                                    <label class="visually-hidden" for="receiveSellingMode${escapeHtml(item.detail_id)}">Sumber harga jual ${escapeHtml(item.nama_obat)}</label>
+                                    <select id="receiveSellingMode${escapeHtml(item.detail_id)}" class="form-select form-select-sm receive-selling-mode">
+                                        <option value="margin"${manual ? '' : ' selected'}>Ikuti margin</option>
+                                        <option value="manual"${manual ? ' selected' : ''}>Isi manual</option>
+                                    </select>
+                                    <label class="visually-hidden" for="receiveSellingManual${escapeHtml(item.detail_id)}">Harga jual manual ${escapeHtml(item.nama_obat)} per ${escapeHtml(item.satuan_terkecil)}</label>
+                                    <input id="receiveSellingManual${escapeHtml(item.detail_id)}" type="number" inputmode="decimal" min="0" max="9999999999999.99" step="0.01"
+                                        class="form-control form-control-sm receive-selling-manual${manual ? '' : ' d-none'}"
+                                        value="${escapeHtml(manualValue)}"${manual ? ' required' : ' disabled'}>
+                                </div>
+                            ` : ''}
+                            <strong class="receive-selling-price${manual ? ' d-none' : ''}">${formatRupiah(selected.price)}</strong>
                             <small class="d-block text-muted">/${escapeHtml(item.satuan_terkecil)}</small>
-                            <small class="d-block text-muted">Total ${formatRupiah(item.total_harga_jual)}</small>
-                            <small class="d-block text-muted">Termasuk alokasi biaya lain</small>
+                            <small class="d-block text-muted receive-selling-total">${selected.valid ? `Total ${formatRupiah(selected.total)}` : 'Lengkapi harga jual manual'}</small>
+                            <small class="d-block text-muted receive-selling-note">${manual ? 'Harga final diisi manual' : 'Termasuk alokasi biaya lain'}</small>
+                            ${isUrgent ? `<small class="d-block text-muted">Acuan margin ${formatRupiah(item.harga_jual)}</small>` : ''}
                         </td>
                     </tr>
                 `;
@@ -2761,8 +2922,8 @@
                         </article>
                         <article class="is-highlight">
                             <span><i class="mdi mdi-tag-text-outline"></i> Estimasi jual</span>
-                            <strong>${formatRupiah(totalSelling)}</strong>
-                            <small>termasuk biaya lain</small>
+                            <strong id="receiveSellingEstimatedTotal">${formatRupiah(totalSelling)}</strong>
+                            <small>${isUrgent ? 'sesuai pilihan harga jual' : 'termasuk biaya lain'}</small>
                         </article>
                     </div>
 
@@ -2771,7 +2932,7 @@
                         <div>
                             <small>Kebijakan diskon aktif</small>
                             <strong>${escapeHtml(header.diskon_untuk_label || '-')}</strong>
-                            <p>${escapeHtml(discountExplanation)} Biaya lain ${formatRupiah(header.biaya_lain)} dialokasikan proporsional dan ditambahkan ke harga jual.</p>
+                            <p>${escapeHtml(discountExplanation)} Biaya lain ${formatRupiah(header.biaya_lain)} dialokasikan proporsional dan ditambahkan ke harga jual${isUrgent ? ' yang mengikuti margin. Harga manual adalah harga final per satuan terkecil' : ''}.</p>
                         </div>
                     </div>
 
@@ -2782,7 +2943,8 @@
                         </div>
                     ` : ''}
 
-                    <details class="receive-posting-details"${detailsOpenAttribute}>
+                    ${isUrgent ? '<p class="receive-selling-hint">Pilih Ikuti margin atau Isi manual pada setiap item. Harga manual adalah harga final per satuan stok terkecil, sudah termasuk biaya lain.</p>' : ''}
+                    <details class="receive-posting-details"${isUrgent ? ' open' : detailsOpenAttribute}>
                         <summary>
                             <span><i class="mdi mdi-format-list-bulleted-square"></i><span><strong>Rincian pembentukan harga</strong><small>Audit HPP, diskon, margin, dan harga jual per item</small></span></span>
                             <span class="receive-posting-details-meta">${details.length} baris <i class="mdi mdi-chevron-down"></i></span>
@@ -2965,6 +3127,9 @@
             });
 
             $.get(previewUrl, { diskon_untuk: 'pasien' }, function(preview) {
+                let currentPreview = preview;
+                let priceChoices = {};
+                let previewIsLoading = false;
                 Swal.fire({
                     title: 'Finalisasi & Posting Penerimaan',
                     html: renderDiscountRecipientChoice(preview),
@@ -2992,7 +3157,6 @@
                         const container = $(Swal.getHtmlContainer());
                         const confirmButton = Swal.getConfirmButton();
                         let previewRequest = null;
-                        let previewIsLoading = false;
                         let activeDiscount = 'pasien';
 
                         const updateConfirmAvailability = function() {
@@ -3012,9 +3176,30 @@
                             updateConfirmAvailability();
                         });
 
+                        container.on('input change', '.receive-selling-mode, .receive-selling-manual', function() {
+                            priceChoices = collectReceiptSellingPriceChoices(container);
+
+                            if ($(this).hasClass('receive-selling-mode')) {
+                                container.find('#receiveSellingPreviewContent').html(renderHargaJualPreview(currentPreview, priceChoices));
+                            } else {
+                                const row = $(this).closest('tr');
+                                const item = currentPreview.details.find(item => Number(item.detail_id) === Number(row.data('detail-id')));
+                                const selected = receiptSellingPrice(item, priceChoices[item.detail_id]);
+                                $(this).toggleClass('is-invalid', !selected.valid).attr('aria-invalid', String(!selected.valid));
+                                row.find('.receive-selling-total').text(selected.valid ? `Total ${formatRupiah(selected.total)}` : 'Lengkapi harga jual manual');
+                                const total = currentPreview.details.reduce((sum, item) => sum + receiptSellingPrice(item, priceChoices[item.detail_id]).total, 0);
+                                container.find('#receiveSellingEstimatedTotal').text(formatRupiah(total));
+                            }
+
+                            Swal.resetValidationMessage();
+                            container.find('#receivePostingAgreement').prop('checked', false).trigger('change');
+                        });
+
                         container.on('change', 'input[name="receive_discount_recipient"]', function() {
                             const diskonUntuk = this.value;
                             const previewContainer = container.find('#receiveSellingPreviewContent');
+                            priceChoices = collectReceiptSellingPriceChoices(container);
+                            container.find('#receivePostingAgreement').prop('checked', false).trigger('change');
 
                             if (previewRequest) previewRequest.abort();
 
@@ -3027,7 +3212,8 @@
                             previewRequest = $.get(previewUrl, { diskon_untuk: diskonUntuk })
                                 .done(function(updatedPreview) {
                                     activeDiscount = diskonUntuk;
-                                    previewContainer.html(renderHargaJualPreview(updatedPreview));
+                                    currentPreview = updatedPreview;
+                                    previewContainer.html(renderHargaJualPreview(updatedPreview, priceChoices));
                                 })
                                 .fail(function(xhr) {
                                     if (xhr.statusText === 'abort') return;
@@ -3046,6 +3232,11 @@
                     preConfirm: function() {
                         const container = $(Swal.getHtmlContainer());
                         const diskonUntuk = container.find('input[name="receive_discount_recipient"]:checked').val();
+
+                        if (previewIsLoading) {
+                            Swal.showValidationMessage('Tunggu perhitungan harga jual selesai.');
+                            return false;
+                        }
 
                         if (!diskonUntuk) {
                             Swal.showValidationMessage('Pilih diskon diberikan ke pasien atau diambil apotek.');
@@ -3071,7 +3262,16 @@
                             return false;
                         }
 
+                        let sellingPricePayload;
+                        try {
+                            sellingPricePayload = receiptSellingPricePayload(currentPreview, collectReceiptSellingPriceChoices(container));
+                        } catch (error) {
+                            Swal.showValidationMessage(error.message);
+                            return false;
+                        }
+
                         return {
+                            ...sellingPricePayload,
                             diskon_untuk: diskonUntuk,
                             payment_method: paymentMethod || '',
                             payment_occurred_at: paymentOccurredAt || '',

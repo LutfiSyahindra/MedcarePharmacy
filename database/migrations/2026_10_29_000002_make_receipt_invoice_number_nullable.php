@@ -1,0 +1,25 @@
+<?php
+
+use Illuminate\Database\Migrations\Migration;
+use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
+
+return new class extends Migration
+{
+    public function up(): void
+    {
+        Schema::table('penerimaan_barang', function (Blueprint $table) {
+            $table->string('nomor_faktur', 100)->nullable()->change();
+        });
+    }
+
+    public function down(): void
+    {
+        DB::table('penerimaan_barang')->whereNull('nomor_faktur')->update(['nomor_faktur' => '']);
+
+        Schema::table('penerimaan_barang', function (Blueprint $table) {
+            $table->string('nomor_faktur', 100)->nullable(false)->change();
+        });
+    }
+};

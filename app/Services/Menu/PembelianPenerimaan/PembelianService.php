@@ -29,14 +29,14 @@ class PembelianService
         return $dataPembelian;
     }
 
-    public function generatePo()
+    public function generatePo(string $purchaseType = 'purchase_order')
     {
-        return $this->numbering->previewPurchaseOrder();
+        return $this->numbering->previewPurchaseOrder($purchaseType);
     }
 
-    public function reservePoNumber(): string
+    public function reservePoNumber(string $purchaseType = 'purchase_order'): string
     {
-        return $this->numbering->nextPurchaseOrder();
+        return $this->numbering->nextPurchaseOrder($purchaseType);
     }
 
     public function validateManualPoNumber(string $number, ?int $ignoreId = null): void
@@ -44,9 +44,9 @@ class PembelianService
         $this->numbering->validateManualPurchaseOrder($number, $ignoreId);
     }
 
-    public function getPembelianTable(?array $branchIds = null, ?string $medicineSearch = null, ?int $medicineId = null, ?string $dateStart = null, ?string $dateEnd = null)
+    public function getPembelianTable(?array $branchIds = null, ?string $medicineSearch = null, ?int $medicineId = null, ?string $dateStart = null, ?string $dateEnd = null, ?string $purchaseType = null)
     {
-        $Pembelian = $this->PembelianRepository->getPembelian($branchIds, $medicineSearch, $medicineId, $dateStart, $dateEnd)->load([
+        $Pembelian = $this->PembelianRepository->getPembelian($branchIds, $medicineSearch, $medicineId, $dateStart, $dateEnd, $purchaseType)->load([
             'distributor',
             'createdBy',
             'approvedBy',
@@ -65,6 +65,7 @@ class PembelianService
             $dataPembelian[] = [
                 'id' => $r->id,
                 'no_po' => $r->no_po,
+                'jenis_pembelian' => $r->jenis_pembelian,
                 'branch_key' => (int) $r->branch_id,
                 'branch_id' => $r->branch->name ?? '-',
                 'distributor_id' => $r->distributor->nama ?? '-',

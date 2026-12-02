@@ -113,6 +113,7 @@ class PenerimaanController extends Controller
 
         return DataTables::of($penerimaan)
             ->addIndexColumn()
+            ->addColumn('jenis_pembelian', fn ($row) => $row->purchaseOrder?->jenis_pembelian ?? 'purchase_order')
             ->addColumn('no_po', fn ($row) => $row->purchaseOrder->no_po ?? '-')
             ->addColumn('supplier', fn ($row) => $row->distributor->nama ?? '-')
             ->addColumn('tanggal', fn ($row) => optional($row->tanggal_penerimaan)->format('Y-m-d'))
@@ -205,9 +206,20 @@ class PenerimaanController extends Controller
         ]);
     }
 
-    public function generateNoPenerimaan()
+    public function generateNoPenerimaan(Request $request)
     {
-        return response()->json($this->numbering->previewReceipt());
+        $request->validate([
+            'purchase_order_id' => ['nullable', 'integer', 'min:1'],
+        ]);
+
+        $purchaseType = 'purchase_order';
+        if ($request->filled('purchase_order_id')) {
+            $query = PembelianModel::query();
+            $this->scopePurchaseOrderBranch($query);
+            $purchaseType = $query->findOrFail($request->integer('purchase_order_id'))->jenis_pembelian;
+        }
+
+        return response()->json($this->numbering->previewReceipt($purchaseType));
     }
 
     public function approvedPurchaseOrders()
@@ -246,6 +258,7 @@ class PenerimaanController extends Controller
                 return [
                     'id' => $po->id,
                     'no_po' => $po->no_po,
+                    'jenis_pembelian' => $po->jenis_pembelian,
                     'text' => $po->no_po.' - '.($po->distributor->nama ?? 'Supplier tidak diketahui'),
                     'supplier' => $po->distributor->nama ?? '-',
                     'branch' => $po->branch->name ?? '-',
@@ -275,6 +288,7 @@ class PenerimaanController extends Controller
 
         return DB::transaction(function () use ($request) {
             $po = $this->approvedPo($request->purchase_order_id);
+            $this->validateInvoiceRequirement($request, $po);
             $computed = $this->buildComputedDetails($request, $po);
             $compensationPlan = $this->buildSupplierCompensationPlan($request, $po, $computed);
 
@@ -284,7 +298,7 @@ class PenerimaanController extends Controller
                 $computed,
                 $compensationPlan['total']
             );
-            $payload['nomor_penerimaan'] = $this->numbering->nextReceipt();
+            $payload['nomor_penerimaan'] = $this->numbering->nextReceipt($po->jenis_pembelian);
             $penerimaan = PenerimaanBarangModel::create($payload);
 
             foreach ($computed['details'] as $detail) {
@@ -385,6 +399,7 @@ class PenerimaanController extends Controller
 
         return DB::transaction(function () use ($request, $id) {
             $po = $this->approvedPo($request->purchase_order_id);
+            $this->validateInvoiceRequirement($request, $po);
             $penerimaan = $this->penerimaanQueryForBranch([
                 'details',
                 'supplierCompensationAllocations',
@@ -441,6 +456,11 @@ class PenerimaanController extends Controller
 
         $validated = $request->validate([
             'diskon_untuk' => ['required', 'in:pasien,apotek'],
+            'selling_prices' => ['sometimes', 'array'],
+            'selling_prices.*' => ['required', 'array:detail_id,mode,harga_jual'],
+            'selling_prices.*.detail_id' => ['required', 'integer', 'distinct'],
+            'selling_prices.*.mode' => ['required', Rule::in(['margin', 'manual'])],
+            'selling_prices.*.harga_jual' => ['required_if:selling_prices.*.mode,manual', 'nullable', 'numeric', 'min:0', 'max:9999999999999.99'],
             'payment_method' => ['nullable', Rule::in(array_keys(FinanceService::SETTLEMENT_PAYMENT_METHODS))],
             'payment_occurred_at' => ['nullable', 'date'],
             'payment_reference_no' => ['nullable', 'string', 'max:120'],
@@ -448,6 +468,9 @@ class PenerimaanController extends Controller
         ], [
             'diskon_untuk.required' => 'Pilih diskon diberikan ke pasien atau diambil apotek.',
             'diskon_untuk.in' => 'Pilihan penerima diskon tidak valid.',
+            'selling_prices.*.harga_jual.required_if' => 'Isi harga jual untuk setiap item yang memakai harga manual.',
+            'selling_prices.*.harga_jual.numeric' => 'Harga jual manual harus berupa angka.',
+            'selling_prices.*.harga_jual.min' => 'Harga jual manual tidak boleh negatif.',
         ]);
 
         return DB::transaction(function () use ($id, $validated) {
@@ -496,7 +519,11 @@ class PenerimaanController extends Controller
 
             $this->finalizeSupplierCompensationDiscount($penerimaan);
 
-            $sellingPricesByDetailId = $this->sellingPriceRowsByDetailId($penerimaan);
+            $sellingPricesByDetailId = $this->applySellingPriceChoices(
+                $penerimaan,
+                $this->sellingPriceRowsByDetailId($penerimaan),
+                $validated['selling_prices'] ?? []
+            );
             $postedAt = now();
 
             // A draft may originate from a previously cancelled receipt during recovery/rework.
@@ -510,10 +537,12 @@ class PenerimaanController extends Controller
             ])->save();
 
             foreach ($penerimaan->details as $detail) {
+                $sellingPrice = $sellingPricesByDetailId[$detail->id];
                 $this->stockService->recordReceipt(
                     $penerimaan,
                     $detail,
-                    $sellingPricesByDetailId[$detail->id]['harga_jual'] ?? null
+                    $sellingPrice['harga_jual'],
+                    useMargin: $sellingPrice['mode'] === 'margin'
                 );
             }
 
@@ -673,16 +702,24 @@ class PenerimaanController extends Controller
         }
     }
 
+    private function validateInvoiceRequirement(Request $request, PembelianModel $po): void
+    {
+        $request->validate([
+            'nomor_faktur' => [Rule::requiredIf($po->jenis_pembelian !== 'urgent')],
+            'tanggal_faktur' => [Rule::requiredIf($po->jenis_pembelian !== 'urgent')],
+        ]);
+    }
+
     private function rules(): array
     {
         return [
             'nomor_penerimaan' => ['nullable', 'string', 'max:60'],
             'purchase_order_id' => ['required', 'integer', 'exists:purchase_orders,id'],
             'purchase_order_revision' => ['nullable', 'integer', 'min:0'],
-            'nomor_faktur' => ['required', 'string', 'max:100'],
+            'nomor_faktur' => ['nullable', 'string', 'max:100'],
             'nomor_surat_jalan' => ['nullable', 'string', 'max:100'],
             'tanggal_penerimaan' => ['required', 'string'],
-            'tanggal_faktur' => ['required', 'string'],
+            'tanggal_faktur' => ['nullable', 'string'],
             'tanggal_jatuh_tempo' => ['nullable', 'string'],
             'subtotal' => ['nullable', 'numeric', 'min:0'],
             'pajak' => ['nullable', 'numeric', 'min:0'],
@@ -1187,6 +1224,7 @@ class PenerimaanController extends Controller
         return [
             'id' => $po->id,
             'no_po' => $po->no_po,
+            'jenis_pembelian' => $po->jenis_pembelian,
             'revision' => (int) $po->revision,
             'status' => $po->status,
             'can_create_receipt' => in_array($po->status, self::RECEIVABLE_PO_STATUSES, true)
@@ -1503,6 +1541,7 @@ class PenerimaanController extends Controller
                 'id' => $penerimaan->id,
                 'nomor_penerimaan' => $penerimaan->nomor_penerimaan,
                 'no_po' => $penerimaan->purchaseOrder->no_po ?? '-',
+                'jenis_pembelian' => $penerimaan->purchaseOrder->jenis_pembelian ?? 'purchase_order',
                 'supplier' => $penerimaan->distributor->nama ?? '-',
                 'tanggal_penerimaan' => optional($penerimaan->tanggal_penerimaan)->format('Y-m-d'),
                 'biaya_lain' => round((float) $penerimaan->biaya_lain, 2),
@@ -1534,6 +1573,44 @@ class PenerimaanController extends Controller
                 ),
             ])
             ->all();
+    }
+
+    private function applySellingPriceChoices(PenerimaanBarangModel $penerimaan, array $rows, array $choices): array
+    {
+        if ($choices && $penerimaan->purchaseOrder->jenis_pembelian !== 'urgent') {
+            throw ValidationException::withMessages([
+                'selling_prices' => 'Pilihan harga jual hanya tersedia untuk penerimaan mendesak.',
+            ]);
+        }
+
+        foreach ($rows as &$row) {
+            $row['mode'] = 'margin';
+            $row['harga_jual_margin'] = $row['harga_jual'];
+        }
+        unset($row);
+
+        foreach ($choices as $index => $choice) {
+            $detailId = (int) $choice['detail_id'];
+
+            if (! isset($rows[$detailId])) {
+                throw ValidationException::withMessages([
+                    "selling_prices.$index.detail_id" => 'Item harga jual bukan bagian dari penerimaan ini.',
+                ]);
+            }
+
+            if ($choice['mode'] === 'manual') {
+                $price = round((float) $choice['harga_jual'], 2);
+                $rows[$detailId]['mode'] = 'manual';
+                $rows[$detailId]['harga_jual'] = $price;
+                $rows[$detailId]['total_harga_jual'] = round($price * $rows[$detailId]['qty_satuan_terkecil'], 2);
+                $rows[$detailId]['total_harga_jual_sebelum_biaya_lain'] = max(
+                    0,
+                    $rows[$detailId]['total_harga_jual'] - $rows[$detailId]['alokasi_biaya_lain']
+                );
+            }
+        }
+
+        return $rows;
     }
 
     private function sellingPriceRow(
@@ -1806,6 +1883,9 @@ class PenerimaanController extends Controller
     private function parseDate($date, string $field = 'tanggal_penerimaan'): string
     {
         $date = trim((string) $date);
+        if (preg_match('/^\d{2}\/\d{2}\/\d{4}$/', $date)) {
+            $date = str_replace('/', '-', $date);
+        }
 
         try {
             if (preg_match('/^(\d{2})-(\d{2})-(\d{4})$/', $date, $parts)) {

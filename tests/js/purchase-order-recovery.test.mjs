@@ -166,7 +166,7 @@ function submissionHarness(server) {
         PurchaseOrderEntry: globalThis.PurchaseOrderEntry,
         validatePurchaseEntry: () => true, selectedDistributorUsesManualPoNumber: () => false,
         ensurePurchaseOrderNumber: () => Promise.resolve(), waitForPendingUnitRequests: () => Promise.resolve(),
-        updatePurchaseOrderNumberMode() {}, recalculatePurchaseRow() {}, hitungTotal() {}, confirmPurchaseSubmission() {},
+        updatePurchaseOrderNumberMode() {}, setPurchaseKind() {}, recalculatePurchaseRow() {}, hitungTotal() {}, confirmPurchaseSubmission() {},
         Swal: { fire() {} }, PembelianTable: { ajax: { reload() {} } },
         updateUnitLoadingState() {
             state.buttonsDisabled = state.purchaseSaveInProgress;
@@ -405,6 +405,7 @@ test('opening recovered PO entries retains their preloaded conversions while a n
             purchaseRecoveryStore: { read: () => null }, purchaseSaveInProgress: false,
             medicineUnitCache: cache, purchaseEditRequestSequence: 0,
             currentPoNumberMode: null, currentPoDistributorId: null,
+            purchaseCreateKind: 'purchase_order', setPurchaseKind() {},
             purchaseFormDatePicker: { setDate() {} }, DistributorSelect: element,
             $: () => element, resetPurchaseEntry() {}, updateUnitLoadingState() {},
             resetMedicinePicker() {}, detailItemTemplate() { return ''; }, formatRupiah: String, hitungTotal() {}, loadObatInto() {},

@@ -7,7 +7,7 @@
                     <span class="modal-title-icon"><i class="mdi mdi-cart-plus"></i></span>
                     <div>
                         <h5 class="modal-title" id="pembelianModalLabel">Form Purchase Order</h5>
-                        <p class="modal-subtitle">Pilih distributor, tambahkan obat, lalu periksa total pesanan.</p>
+                        <p class="modal-subtitle" id="purchaseFormSubtitle">Pilih distributor, tambahkan obat, lalu periksa total pesanan.</p>
                     </div>
                 </div>
                 <div class="purchase-modal-header-meta">
@@ -38,6 +38,7 @@
                     @csrf
 
                     <input type="hidden" class="form-control" name="pembelian_id" id="pembelian_id">
+                    <input type="hidden" name="jenis_pembelian" id="purchaseKind" value="purchase_order">
 
                     <div class="purchase-form-layout">
                         <div class="purchase-form-main">
@@ -48,12 +49,16 @@
                                         <i class="mdi mdi-file-document-outline"></i>
                                         <div>
                                             <strong id="purchaseInformationTitle">1. Informasi Pesanan</strong>
-                                            <small>Mulai dengan memilih distributor. Kolom bertanda * wajib diisi.</small>
+                                            <small id="purchaseInformationHint">Mulai dengan memilih distributor. Kolom bertanda * wajib diisi.</small>
                                         </div>
                                     </div>
                                 </div>
 
                                 <div class="purchase-form-section-body">
+                                    <div class="purchase-source-notice" id="purchaseSourceNotice">
+                                        <i class="mdi mdi-truck-outline" id="purchaseSourceIcon" aria-hidden="true"></i>
+                                        <div><strong id="purchaseSourceTitle">Purchase Order</strong><span id="purchaseSourceDescription">Pemesanan ke distributor atau subdistributor.</span></div>
+                                    </div>
                                     <div class="row g-3">
                                         <div class="col-12 col-lg-5 purchase-distributor-field">
                                             <label class="form-label" for="distributor_id">Distributor <span class="purchase-required" aria-hidden="true">*</span></label>
@@ -61,6 +66,14 @@
                                                 name="distributor_id" id="distributor_id" required>
                                                 <option value="">-- Pilih Distributor --</option>
                                             </select>
+                                        </div>
+
+                                        <div class="col-12 col-lg-5 d-none" id="purchasePharmacyField">
+                                            <label class="form-label" for="purchasePharmacyName">Nama Apotek Asal <span class="purchase-required" aria-hidden="true">*</span></label>
+                                            <input type="text" class="form-control" name="apotek_nama" id="purchasePharmacyName"
+                                                placeholder="Contoh: Apotek Sehat Sentosa" maxlength="150" disabled
+                                                aria-describedby="purchasePharmacyHint">
+                                            <small class="purchase-field-hint" id="purchasePharmacyHint">Apotek lain tempat membeli atau menempil barang.</small>
                                         </div>
 
                                         <div class="col-12 col-md-7 col-lg-4">

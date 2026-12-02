@@ -49,6 +49,8 @@
 
             $('#detail_no_po').text(po.no_po || '—');
             $('#detail_distributor').text(po.distributor_name || po.distributor?.nama || 'Tidak diketahui');
+            $('#detail_supplier_label').text(po.jenis_pembelian === 'urgent' ? 'Apotek Asal' : 'Distributor');
+            $('#detail_purchase_kind').text(po.jenis_pembelian === 'urgent' ? 'Pembelian Mendesak' : 'Purchase Order');
             $('#detail_tanggal_po').text(po.tanggal_po ? moment(po.tanggal_po).toDate().toLocaleDateString('id-ID', {
                 day: '2-digit', month: 'long', year: 'numeric'
             }) : '—');

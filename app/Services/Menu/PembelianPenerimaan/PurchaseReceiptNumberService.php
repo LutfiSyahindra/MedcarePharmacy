@@ -8,24 +8,24 @@ use LogicException;
 
 class PurchaseReceiptNumberService
 {
-    public function previewPurchaseOrder(): string
+    public function previewPurchaseOrder(string $purchaseType = 'purchase_order'): string
     {
-        return $this->preview('PO', 'purchase_orders', 'no_po');
+        return $this->preview($purchaseType === 'urgent' ? 'PEM' : 'PO', 'purchase_orders', 'no_po');
     }
 
-    public function nextPurchaseOrder(): string
+    public function nextPurchaseOrder(string $purchaseType = 'purchase_order'): string
     {
-        return $this->reserve('PO', 'purchase_orders', 'no_po');
+        return $this->reserve($purchaseType === 'urgent' ? 'PEM' : 'PO', 'purchase_orders', 'no_po');
     }
 
-    public function previewReceipt(): string
+    public function previewReceipt(string $purchaseType = 'purchase_order'): string
     {
-        return $this->preview('PB', 'penerimaan_barang', 'nomor_penerimaan');
+        return $this->preview($purchaseType === 'urgent' ? 'PBM' : 'PB', 'penerimaan_barang', 'nomor_penerimaan');
     }
 
-    public function nextReceipt(): string
+    public function nextReceipt(string $purchaseType = 'purchase_order'): string
     {
-        return $this->reserve('PB', 'penerimaan_barang', 'nomor_penerimaan');
+        return $this->reserve($purchaseType === 'urgent' ? 'PBM' : 'PB', 'penerimaan_barang', 'nomor_penerimaan');
     }
 
     public function validateManualPurchaseOrder(string $number, ?int $ignoreId = null): void
@@ -33,7 +33,7 @@ class PurchaseReceiptNumberService
         $this->requireTransaction();
 
         // Manual numbers may use the automatic format, so share its monthly lock.
-        if (preg_match('/^(PO-\d{4}-\d{2}-)\d+$/iD', $number, $matches)) {
+        if (preg_match('/^((?:PO|PEM)-\d{4}-\d{2}-)\d+$/iD', $number, $matches)) {
             $this->lockSequence(strtoupper($matches[1]));
         }
 

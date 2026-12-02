@@ -685,6 +685,21 @@
         font-weight: 800;
     }
 
+    .receive-urgent-badge {
+        display: flex;
+        align-items: center;
+        gap: 4px;
+        width: fit-content;
+        margin-top: 5px;
+        padding: 3px 7px;
+        border-radius: 6px;
+        background: #fff3df;
+        color: #925710;
+        font-size: 10px;
+        font-weight: 600;
+        line-height: 1.5;
+    }
+
     .purchase-po-number i {
         color: var(--purchase-accent);
     }
@@ -2268,6 +2283,28 @@
 
     .receive-detail-row input[name="expired_date[]"] {
         min-width: 125px;
+    }
+
+    .receive-expired-control {
+        display: flex;
+        align-items: stretch;
+        gap: .3rem;
+        min-width: 0;
+    }
+
+    .receive-expired-control .receive-expired-date {
+        min-width: 0;
+        flex: 1;
+    }
+
+    .receive-expired-calendar {
+        flex: 0 0 34px;
+        padding: .25rem;
+    }
+
+    .receive-expired-control + .receive-field-note {
+        max-width: 180px;
+        white-space: normal;
     }
 
     .receive-batch-picker {
@@ -4096,6 +4133,30 @@
         margin: .2rem auto 0;
         border-radius: 999px;
         font-size: .62rem;
+    }
+
+    .receive-selling-controls {
+        display: grid;
+        gap: .4rem;
+        min-width: 150px;
+        margin-bottom: .4rem;
+    }
+
+    .receive-selling-controls .form-select,
+    .receive-selling-controls .form-control {
+        min-height: 38px;
+        font-size: .75rem;
+    }
+
+    .receive-selling-manual {
+        text-align: right;
+    }
+
+    .receive-selling-hint {
+        margin: .75rem 0;
+        color: #526578;
+        font-size: .75rem;
+        line-height: 1.6;
     }
 
     .receive-posting-agreement {
@@ -6188,6 +6249,7 @@
 
         .receive-detail-row > td:nth-child(1),
         .receive-detail-row > td:nth-child(4),
+        .receive-detail-row > td:nth-child(5),
         #detailReceiveTable tbody td:nth-child(1) {
             grid-column: 1 / -1;
             border-left: 0;
@@ -6439,6 +6501,22 @@
 
     .receive-po-picker-stat > .receive-po-picker-approved { margin-left: auto; }
 
+    .receive-po-picker-badges { display: flex; flex-wrap: wrap; gap: .35rem; }
+    .receive-po-picker-urgent {
+        display: inline-flex;
+        align-items: center;
+        gap: .3rem;
+        padding: .25rem .5rem;
+        border: 1px solid #f3c6b9;
+        border-radius: 6px;
+        color: #9a3412;
+        background: #fff1e9;
+        font-size: .64rem;
+        font-weight: 700;
+    }
+
+    #receivePickerDetailUrgent { margin-top: .4rem; }
+
     .receive-po-picker-search-panel {
         padding: 1rem;
         border: 1px solid #dce9e8;
@@ -6632,6 +6710,7 @@
     .receive-invoice-options legend { float: none; width: auto; margin-bottom: .4rem; color: #365263; font-size: .9rem; font-weight: 650; }
     .receive-invoice-options > p { margin-bottom: .8rem; color: #6c8290; font-size: .78rem; }
     .receive-invoice-option-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+    .receive-invoice-option-grid.has-no-invoice { grid-template-columns: repeat(3, minmax(0, 1fr)); }
     .receive-invoice-option { display: flex; align-items: flex-start; gap: .75rem; margin: 0; padding: 1rem; border: 1px solid #dce5eb; border-radius: 10px; cursor: pointer; }
     .receive-invoice-option.is-selected { border-color: #27856b; background: #eef9f3; }
     .receive-invoice-option:focus-within { outline: 2px solid #27856b; outline-offset: 2px; }
@@ -6684,7 +6763,7 @@
         #receivePoPickerTable tbody td:nth-child(6) { order: 4; padding-top: .65rem !important; border-top: 1px solid #edf1f4; }
         .receive-po-picker-row-actions .btn { flex: 1; }
         .receive-po-picker-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 1rem; }
-        .receive-invoice-option-grid { grid-template-columns: 1fr; }
+        .receive-invoice-option-grid, .receive-invoice-option-grid.has-no-invoice { grid-template-columns: 1fr; }
         #receivePoPickerModal .receive-po-picker-footer { padding: .85rem 1rem; gap: .85rem; }
         .receive-po-picker-selection { flex-basis: 100%; }
         .receive-po-picker-footer-actions { width: 100%; }

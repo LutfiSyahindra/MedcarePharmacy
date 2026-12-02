@@ -8,7 +8,7 @@
                     <div>
                         <span class="receive-po-picker-eyebrow">PENERIMAAN BARANG</span>
                         <h5 class="modal-title" id="receivePoPickerModalLabel">Temukan pembelian yang akan diterima</h5>
-                        <p class="modal-subtitle">Cari PO, periksa obatnya, lalu pilih satu faktur atau pecah faktur.</p>
+                        <p class="modal-subtitle">Cari pembelian, periksa obatnya, lalu pilih cara pencatatan faktur.</p>
                     </div>
                 </div>
                 <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Tutup"></button>
@@ -103,7 +103,11 @@
                         </button>
                     </div>
                     <div class="receive-po-picker-summary">
-                        <div><small>Nomor PO</small><strong id="receivePickerDetailNumber">-</strong></div>
+                        <div><small>Nomor PO</small><strong id="receivePickerDetailNumber">-</strong>
+                            <span id="receivePickerDetailUrgent" class="receive-po-picker-urgent d-none">
+                                <i class="mdi mdi-lightning-bolt-outline" aria-hidden="true"></i> Pembelian Mendesak
+                            </span>
+                        </div>
                         <div><small>Supplier</small><strong id="receivePickerDetailSupplier">-</strong></div>
                         <div><small>Cabang</small><strong id="receivePickerDetailBranch">-</strong></div>
                         <div><small>Tanggal PO</small><strong id="receivePickerDetailDate">-</strong></div>
@@ -149,6 +153,12 @@
                                 id="receiveInvoiceSplit" value="split">
                             <span><strong><i class="mdi mdi-file-document-multiple-outline"></i> Pecah Faktur</strong>
                                 <small>Isi barang dan qty untuk faktur ini. Sisa PO dapat dicatat pada faktur berikutnya, termasuk saat faktur sebelumnya masih draft.</small></span>
+                        </label>
+                        <label class="receive-invoice-option d-none" for="receiveInvoiceNone" id="receiveInvoiceNoneOption">
+                            <input type="radio" class="form-check-input" name="receive_invoice_mode"
+                                id="receiveInvoiceNone" value="none">
+                            <span><strong><i class="mdi mdi-package-variant-closed"></i> Tanpa Faktur</strong>
+                                <small>Terima pembelian mendesak tanpa nomor dan tanggal faktur. Qty sisa akan terisi otomatis.</small></span>
                         </label>
                     </div>
                 </fieldset>

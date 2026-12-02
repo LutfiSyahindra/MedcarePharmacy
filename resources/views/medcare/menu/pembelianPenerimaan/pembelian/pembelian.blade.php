@@ -10,6 +10,7 @@
     @include("medcare.menu.pembelianPenerimaan.pembelian.partials.style")
     @include("medcare.menu.pembelianPenerimaan.pembelian.partials.modalFormStyle")
     @include("medcare.menu.pembelianPenerimaan.pembelian.partials.mobileFormStyle")
+    @include("medcare.menu.pembelianPenerimaan.pembelian.partials.purchaseTypeStyle")
 @endpush
 
 @section("content")
@@ -20,6 +21,7 @@
             <button type="button" class="btn btn-sm btn-outline-secondary" id="discardPurchaseRecovery">Hapus cadangan</button>
         </div>
         @include("medcare.menu.pembelianPenerimaan.pembelian.modalMain")
+        @include("medcare.menu.pembelianPenerimaan.pembelian.partials.purchaseTypeModal")
         @include("medcare.menu.pembelianPenerimaan.pembelian.modalDetail")
 
         <nav class="page-breadcrumb">
@@ -42,7 +44,7 @@
                 </p>
                 <div class="purchase-hero-actions">
                     <button type="button" class="btn btn-light" data-bs-toggle="modal"
-                        data-bs-target="#pembelianModal">
+                        data-bs-target="#purchaseTypeModal">
                         <i class="mdi mdi-plus-circle-outline"></i>
                         Buat Purchase Order
                     </button>
@@ -132,7 +134,7 @@
                         <i class="mdi mdi-tune-variant"></i>
                     </button>
                     <button type="button" class="btn btn-primary d-inline-flex align-items-center gap-1"
-                        data-bs-toggle="modal" data-bs-target="#pembelianModal">
+                        data-bs-toggle="modal" data-bs-target="#purchaseTypeModal">
                         <i class="mdi mdi-plus"></i>
                         <span>Buat PO Baru</span>
                     </button>
@@ -145,7 +147,7 @@
                     <div class="purchase-search">
                         <i class="mdi mdi-magnify" aria-hidden="true"></i>
                         <input type="search" id="searchPembelian"
-                            placeholder="Nomor PO, distributor, cabang, atau pembuat..." autocomplete="off"
+                            placeholder="Nomor PO, distributor/apotek, cabang, atau pembuat..." autocomplete="off"
                             aria-describedby="purchaseSearchHint">
                         <button type="button" class="purchase-search-clear" id="clearPurchaseSearch"
                             aria-label="Hapus pencarian" title="Hapus pencarian" tabindex="-1">
@@ -181,6 +183,23 @@
             </div>
 
             <div class="purchase-filter-bar" id="purchaseFilterBar">
+                <div class="purchase-filter-group purchase-kind-filter-group" role="group" aria-label="Filter jenis pembelian">
+                    <span class="purchase-filter-label">
+                        <i class="mdi mdi-cart-outline" aria-hidden="true"></i>
+                        Jenis
+                    </span>
+                    <button type="button" class="purchase-filter-chip is-active" data-purchase-kind="" aria-pressed="true">
+                        Semua Pembelian
+                    </button>
+                    <button type="button" class="purchase-filter-chip" data-purchase-kind="purchase_order" aria-pressed="false">
+                        Purchase Order
+                    </button>
+                    <button type="button" class="purchase-filter-chip" data-purchase-kind="urgent" aria-pressed="false">
+                        <i class="mdi mdi-lightning-bolt-outline" aria-hidden="true"></i>
+                        Pembelian Mendesak
+                    </button>
+                </div>
+
                 <div class="purchase-filter-group" role="group" aria-label="Filter status purchase order">
                     <span class="purchase-filter-label">
                         <i class="mdi mdi-filter-variant"></i>
@@ -277,7 +296,7 @@
                             <th>Purchase Order</th>
                             <th>Tanggal PO</th>
                             <th>Cabang</th>
-                            <th>Distributor</th>
+                            <th>Sumber Pembelian</th>
                             <th>Item / Qty</th>
                             <th>Total Estimasi</th>
                             <th>Status</th>

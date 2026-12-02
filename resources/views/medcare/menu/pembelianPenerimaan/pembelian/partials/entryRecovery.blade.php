@@ -68,7 +68,7 @@
                 purchaseFormDatePicker.setDate(backup.form.tanggal || '', false, 'd-m-Y');
                 DistributorSelect.trigger('change');
                 editMode = Boolean(backup.form.pembelian_id);
-                $('#pembelianModalLabel').text(editMode ? 'Edit Purchase Order' : 'Form Purchase Order');
+                setPurchaseKind(backup.form.jenis_pembelian);
                 purchaseDefaultTax = backup.defaultTax ?? 11;
                 $('#purchaseAllTax').val(purchaseDefaultTax);
                 $('#detail-wrapper').empty();

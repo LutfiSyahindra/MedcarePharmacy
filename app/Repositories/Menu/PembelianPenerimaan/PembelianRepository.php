@@ -8,14 +8,15 @@ use App\Models\Menu\PembelianPenerimaan\PembelianModel;
 
 class PembelianRepository
 {
-    public function getPembelian(?array $branchIds = null, ?string $medicineSearch = null, ?int $medicineId = null, ?string $dateStart = null, ?string $dateEnd = null)
+    public function getPembelian(?array $branchIds = null, ?string $medicineSearch = null, ?int $medicineId = null, ?string $dateStart = null, ?string $dateEnd = null, ?string $purchaseType = null)
     {
         $query = PembelianModel::query();
 
         $this->scopeBranch($query, $branchIds);
 
         $query->when($dateStart, fn ($query) => $query->where('tanggal_po', '>=', $dateStart))
-            ->when($dateEnd, fn ($query) => $query->where('tanggal_po', '<=', $dateEnd));
+            ->when($dateEnd, fn ($query) => $query->where('tanggal_po', '<=', $dateEnd))
+            ->when($purchaseType, fn ($query) => $query->where('jenis_pembelian', $purchaseType));
 
         $medicineSearch = trim($medicineSearch ?? '');
 
@@ -56,7 +57,7 @@ class PembelianRepository
 
     public function findByIdPembelian($id, ?array $branchIds = null, bool $lockForUpdate = false)
     {
-        $query = PembelianModel::with('details', 'details.satuanKonversi.satuan')
+        $query = PembelianModel::with('distributor', 'details', 'details.satuanKonversi.satuan')
             ->withExists([
                 'penerimaanBarang as has_receipt',
                 'penerimaanBarang as has_non_draft_receipt' => fn ($query) => $query

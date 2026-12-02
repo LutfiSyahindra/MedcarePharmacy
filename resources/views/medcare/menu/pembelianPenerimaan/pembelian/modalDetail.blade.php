@@ -24,7 +24,8 @@
                     <dl class="purchase-detail-metadata">
                         <div>
                             <span class="purchase-detail-meta-icon"><i class="mdi mdi-truck-outline" aria-hidden="true"></i></span>
-                            <div><dt>Distributor</dt><dd id="detail_distributor">—</dd></div>
+                            <div><dt id="detail_supplier_label">Distributor</dt><dd id="detail_distributor">—</dd></div>
+                            <div><dt>Jenis Pembelian</dt><dd id="detail_purchase_kind">—</dd></div>
                         </div>
                         <div>
                             <span class="purchase-detail-meta-icon"><i class="mdi mdi-calendar-month-outline" aria-hidden="true"></i></span>

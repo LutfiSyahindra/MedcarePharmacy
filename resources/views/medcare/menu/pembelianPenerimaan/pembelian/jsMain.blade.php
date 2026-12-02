@@ -43,6 +43,8 @@
         let DistributorSelect = $('select[name="distributor_id"]');
         let PembelianSelect2Parent = $('#pembelianModal');
 
+        @include('medcare.menu.pembelianPenerimaan.pembelian.partials.purchaseTypeScript')
+
         // --- Inisialisasi flatpickr   
         const purchaseFormDatePicker = flatpickr("#flatpickr-date", {
             wrap: true,
@@ -59,6 +61,7 @@
         });
 
         function selectedDistributorUsesManualPoNumber() {
+            if (isUrgentPurchase()) return false;
             return String(DistributorSelect.find('option:selected').data('manual-po-number') || '0') === '1';
         }
 
@@ -68,7 +71,9 @@
 
             field.val('').attr('placeholder', 'Sedang membuat nomor PO...');
 
-            return Promise.resolve($.get('{{ route("pembelian.generateNoPO") }}'))
+            return Promise.resolve($.get('{{ route("pembelian.generateNoPO") }}', {
+                jenis_pembelian: isUrgentPurchase() ? 'urgent' : 'purchase_order'
+            }))
                 .then(function(number) {
                     if (requestSequence === poNumberRequestSequence && !selectedDistributorUsesManualPoNumber()) {
                         field.val(number).attr('placeholder', 'Nomor dibuat otomatis');
@@ -78,10 +83,10 @@
 
         function updatePurchaseOrderNumberMode() {
             const field = $('#pembelianForm input[name="no_po"]');
-            const hasDistributor = Boolean(DistributorSelect.val());
+            const hasDistributor = isUrgentPurchase() || Boolean(DistributorSelect.val());
             const manual = hasDistributor && selectedDistributorUsesManualPoNumber();
             const nextMode = !hasDistributor ? null : (manual ? 'manual' : 'automatic');
-            const nextDistributorId = hasDistributor ? String(DistributorSelect.val()) : null;
+            const nextDistributorId = isUrgentPurchase() ? 'urgent' : (hasDistributor ? String(DistributorSelect.val()) : null);
             const distributorChanged = currentPoDistributorId !== nextDistributorId;
 
             poNumberRequestSequence++;
@@ -103,11 +108,13 @@
             } else {
                 field.prop('readonly', true).attr('placeholder', 'Nomor dibuat otomatis');
                 $('#purchaseNumberModeTitle').text('Nomor Otomatis');
-                $('#purchaseNumberModeDescription').text('PO dibuat sesuai urutan bulan berjalan.');
+                $('#purchaseNumberModeDescription').text(isUrgentPurchase()
+                    ? 'PEM dibuat sesuai urutan bulan berjalan.'
+                    : 'PO dibuat sesuai urutan bulan berjalan.');
                 $('#purchaseNumberHint').text(editMode ? 'Nomor PO sudah tersimpan.' :
                     'Pratinjau nomor. Nomor akhir ditetapkan saat disimpan.');
 
-                if (!editMode && (currentPoNumberMode !== 'automatic' || !String(field.val() || '').trim())) {
+                if (!editMode && (currentPoNumberMode !== 'automatic' || distributorChanged || !String(field.val() || '').trim())) {
                     generateAutomaticPurchaseOrderNumber().catch(function() {
                         field.attr('placeholder', 'Nomor otomatis gagal dibuat');
                     });
@@ -494,6 +501,7 @@
             currentPoNumberMode = null;
             currentPoDistributorId = null;
             DistributorSelect.val('').trigger('change');
+            setPurchaseKind(purchaseCreateKind);
             updateUnitLoadingState();
             resetMedicinePicker();
 
@@ -783,7 +791,7 @@
             dataType: 'json',
             success: function(response) {
 
-                DistributorSelect.prop('disabled', false).empty().append(
+                DistributorSelect.prop('disabled', isUrgentPurchase()).empty().append(
                     '<option value="">-- Pilih Distributor --</option>');
 
                 let data = Array.isArray(response) ? response : (response.data || []);
@@ -805,7 +813,7 @@
             },
             error: function(xhr) {
                 console.error('Error Distributor:', xhr);
-                DistributorSelect.prop('disabled', false)
+                DistributorSelect.prop('disabled', isUrgentPurchase())
                     .empty()
                     .append('<option value="">Gagal memuat data kategori</option>');
             }
@@ -1157,6 +1165,7 @@
         let purchaseDateEnd = currentMonthEnd.format('YYYY-MM-DD');
         let purchaseMedicineSearch = '';
         let purchaseMedicineId = '';
+        let purchaseKindFilter = '';
 
         let PembelianTable = $('#tablePembelian').DataTable({
             processing: true,
@@ -1174,6 +1183,7 @@
                     request.date_start = purchaseDateStart;
                     request.date_end = purchaseDateEnd;
                     request.medicine_id = purchaseMedicineId;
+                    request.jenis_pembelian = purchaseKindFilter;
                 },
                 dataSrc: function(response) {
                     updatePurchaseSummary(response.summary || {}, response.recordsTotal);
@@ -1243,6 +1253,7 @@
                                 <i class="mdi mdi-arrow-top-right" aria-hidden="true"></i>
                             </button>
                             <span class="purchase-cell-meta purchase-desktop-meta">${date.isValid() ? date.format('DD MMM YYYY') : '-'}</span>
+                            ${row.jenis_pembelian === 'urgent' ? '<span class="purchase-urgent-badge"><i class="mdi mdi-lightning-bolt-outline" aria-hidden="true"></i> Pembelian Mendesak</span>' : ''}
                             ${row.catatan ? `<span class="purchase-note purchase-desktop-meta" title="${escapeHtml(row.catatan)}"><i class="mdi mdi-note-text-outline" aria-hidden="true"></i> ${escapeHtml(row.catatan)}</span>` : ''}
                         `;
                     }
@@ -1282,7 +1293,7 @@
                         let distributor = escapeHtml(data);
                         return `
                             <span class="purchase-badge is-distributor" title="${distributor}">
-                                <i class="mdi mdi-truck-delivery-outline"></i>
+                                <i class="mdi ${row.jenis_pembelian === 'urgent' ? 'mdi-hospital-building' : 'mdi-truck-delivery-outline'}"></i>
                                 ${distributor}
                             </span>
                             <span class="purchase-cell-meta purchase-desktop-meta"><i class="mdi mdi-hospital-building" aria-hidden="true"></i> ${escapeHtml(row.branch_id)}</span>
@@ -1448,7 +1459,7 @@
                     'Nomor PO',
                     'Tanggal PO',
                     'Cabang',
-                    'Distributor',
+                    'Sumber Pembelian',
                     'Item / Qty',
                     'Total Estimasi',
                     'Status',
@@ -1533,9 +1544,11 @@
                 ? `${moment(purchaseDateStart).format('DD MMM YYYY')} – ${moment(purchaseDateEnd).format('DD MMM YYYY')}`
                 : 'Semua tanggal';
             const count = Number(table.page.info().recordsDisplay || 0).toLocaleString('id-ID');
+            const purchaseTypeLabel = purchaseKindFilter === 'urgent' ? 'Pembelian Mendesak'
+                : (purchaseKindFilter === 'purchase_order' ? 'Purchase Order' : 'Semua pembelian');
             $('#purchaseEstimatePeriod').text(period);
-            $('#purchaseListContext').text(`${count} PO · ${labels[status] || 'Semua status'} · ${period}`);
-            $('#resetPurchaseFilters').prop('disabled', !(status || purchaseDateStart || purchaseDateEnd || purchaseMedicineId || table.search()));
+            $('#purchaseListContext').text(`${count} PO · ${purchaseTypeLabel} · ${labels[status] || 'Semua status'} · ${period}`);
+            $('#resetPurchaseFilters').prop('disabled', !(purchaseKindFilter || status || purchaseDateStart || purchaseDateEnd || purchaseMedicineId || table.search()));
         }
 
         $('#searchPembelian').on('input', function() {
@@ -1556,11 +1569,13 @@
             clearTimeout(purchaseSearchTimer);
             purchaseMedicineId = '';
             purchaseMedicineSearch = '';
+            purchaseKindFilter = '';
             $('#searchPurchaseMedicine').val(null).trigger('change.select2');
             $('#searchPembelian').val('').closest('.purchase-search').removeClass('has-value');
             $('#clearPurchaseSearch').attr('tabindex', '-1');
             $('.purchase-filter-chip').removeClass('is-active').attr('aria-pressed', 'false');
             $('.purchase-filter-chip[data-status=""]').addClass('is-active').attr('aria-pressed', 'true');
+            $('.purchase-filter-chip[data-purchase-kind=""]').addClass('is-active').attr('aria-pressed', 'true');
             clearPurchaseDateFilter();
             PembelianTable.search('').column(8).search('').draw();
         });
@@ -1569,10 +1584,17 @@
             window.lihatPembelian($(this).attr('data-id'));
         });
 
-        $('.purchase-filter-chip').on('click', function() {
-            $('.purchase-filter-chip').removeClass('is-active').attr('aria-pressed', 'false');
+        $('.purchase-filter-chip[data-status]').on('click', function() {
+            $('.purchase-filter-chip[data-status]').removeClass('is-active').attr('aria-pressed', 'false');
             $(this).addClass('is-active').attr('aria-pressed', 'true');
             PembelianTable.column(8).search($(this).data('status') || '').draw();
+        });
+
+        $('.purchase-filter-chip[data-purchase-kind]').on('click', function() {
+            $('.purchase-filter-chip[data-purchase-kind]').removeClass('is-active').attr('aria-pressed', 'false');
+            $(this).addClass('is-active').attr('aria-pressed', 'true');
+            purchaseKindFilter = String($(this).data('purchase-kind') || '');
+            PembelianTable.ajax.reload();
         });
 
         function formatDateParameter(date) {
@@ -1677,7 +1699,7 @@
             clearTimeout(purchaseSearchTimer);
             $('#searchPembelian').val('').closest('.purchase-search').removeClass('has-value');
             $('#clearPurchaseSearch').attr('tabindex', '-1');
-            $('.purchase-filter-chip').removeClass('is-active').attr('aria-pressed', 'false');
+            $('.purchase-filter-chip[data-status]').removeClass('is-active').attr('aria-pressed', 'false');
             $('.purchase-filter-chip[data-status=""]').addClass('is-active').attr('aria-pressed', 'true');
             clearPurchaseDateFilter();
             PembelianTable.search('').column(8).search('').draw();
@@ -1922,7 +1944,7 @@
                     }
                     editMode = true;
                     updatePurchaseOrderNumberMode();
-                    if (saveAsDraft) $('#pembelianModalLabel').text('Edit Purchase Order');
+                    if (saveAsDraft) setPurchaseKind($('#purchaseKind').val());
                     markPurchaseSaved();
                     if (!changedSinceAttempt) {
                         purchaseAllowClose = true;
@@ -2135,6 +2157,8 @@
                     );
 
                     $('#pembelian_id').val(header.id);
+                    $('#purchasePharmacyName').val(header.jenis_pembelian === 'urgent' ? header.distributor?.nama || '' : '');
+                    setPurchaseKind(header.jenis_pembelian);
                     $('input[name="no_po"]').val(header.no_po);
                     $('#distributor_id').val(header.distributor_id).trigger('change');
 

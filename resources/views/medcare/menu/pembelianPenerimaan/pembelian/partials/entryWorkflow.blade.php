@@ -135,7 +135,8 @@
 
         function purchaseHeaderIssues() {
             const issues = [];
-            $('#pembelianForm').find('[name="distributor_id"], [name="tanggal"], [name="no_po"], .purchase-additional-cost').each(function() {
+            $('#pembelianForm').find('[name="distributor_id"], [name="apotek_nama"], [name="tanggal"], [name="no_po"], .purchase-additional-cost').each(function() {
+                if (this.disabled) return;
                 if (this.name === 'no_po' && !selectedDistributorUsesManualPoNumber()) return;
                 const invalid = !this.validity.valid || (this.required && !String(this.value).trim());
                 $(this).toggleClass('is-invalid', purchaseReviewShown && invalid);

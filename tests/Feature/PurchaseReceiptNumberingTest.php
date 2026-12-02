@@ -138,6 +138,46 @@ class PurchaseReceiptNumberingTest extends TestCase
         $this->assertDatabaseCount('purchase_orders', 1);
     }
 
+    public function test_urgent_receipts_have_a_separate_sequence_and_keep_their_number_on_edit(): void
+    {
+        $regular = $this->approvedOrder('PO-REGULAR');
+        $urgent = $this->approvedOrder('PEM-URGENT');
+        $urgent->update(['jenis_pembelian' => 'urgent']);
+        $this->actingAs($this->userA);
+
+        $previewUrl = route('penerimaan.generateNoPenerimaan', ['purchase_order_id' => $urgent->id]);
+        $this->assertSame('PBM-2026-10-0001', $this->getJson($previewUrl)->assertOk()->json());
+        $this->assertDatabaseCount('purchase_receipt_number_sequences', 0);
+        $this->postJson(route('penerimaan.store'), $this->receiptPayload($regular))
+            ->assertOk()->assertJsonPath('data.nomor_penerimaan', 'PB-2026-10-0001');
+        $payload = $this->receiptPayload($urgent, 'PB-2026-10-9999');
+        unset($payload['nomor_faktur'], $payload['tanggal_faktur']);
+        $id = $this->postJson(route('penerimaan.store'), $payload)
+            ->assertOk()->assertJsonPath('data.nomor_penerimaan', 'PBM-2026-10-0001')->json('data.id');
+        $this->putJson(route('penerimaan.update', $id), $payload)
+            ->assertOk()->assertJsonPath('data.nomor_penerimaan', 'PBM-2026-10-0001');
+        $this->postJson(route('penerimaan.store'), $payload)
+            ->assertOk()->assertJsonPath('data.nomor_penerimaan', 'PBM-2026-10-0002');
+        $this->assertSame('PB-2026-10-0002', $this->getJson(route('penerimaan.generateNoPenerimaan'))->assertOk()->json());
+
+        PenerimaanBarangModel::findOrFail($id)->delete();
+        $this->postJson(route('penerimaan.store'), $payload)
+            ->assertOk()->assertJsonPath('data.nomor_penerimaan', 'PBM-2026-10-0003');
+        $this->travelTo(now()->addMonth());
+        $this->assertSame('PBM-2026-11-0001', $this->getJson($previewUrl)->assertOk()->json());
+    }
+
+    public function test_receipt_number_preview_respects_purchase_order_branch_access(): void
+    {
+        $po = $this->approvedOrder('PEM-OTHER-BRANCH');
+        $branch = BranchModel::create(['code' => 'NUMBER-C', 'name' => 'Cabang C', 'is_active' => true]);
+        $po->update(['jenis_pembelian' => 'urgent', 'branch_id' => $branch->id]);
+
+        $this->actingAs($this->userA)
+            ->getJson(route('penerimaan.generateNoPenerimaan', ['purchase_order_id' => $po->id]))
+            ->assertNotFound();
+    }
+
     public function test_numbering_continues_from_existing_numbers_and_does_not_reuse_deleted_numbers(): void
     {
         $this->approvedOrder('PO-2026-10-10000');
@@ -185,7 +225,9 @@ class PurchaseReceiptNumberingTest extends TestCase
         try {
             DB::transaction(function () use ($numbering) {
                 $this->assertSame('PO-2026-10-0001', $numbering->nextPurchaseOrder());
+                $this->assertSame('PEM-2026-10-0001', $numbering->nextPurchaseOrder('urgent'));
                 $this->assertSame('PB-2026-10-0001', $numbering->nextReceipt());
+                $this->assertSame('PBM-2026-10-0001', $numbering->nextReceipt('urgent'));
                 throw new RuntimeException('Simulated save failure');
             });
             $this->fail('The transaction should fail.');
@@ -194,7 +236,27 @@ class PurchaseReceiptNumberingTest extends TestCase
         }
         $this->assertDatabaseCount('purchase_receipt_number_sequences', 0);
         $this->assertSame('PO-2026-10-0001', $numbering->previewPurchaseOrder());
+        $this->assertSame('PEM-2026-10-0001', $numbering->previewPurchaseOrder('urgent'));
         $this->assertSame('PB-2026-10-0001', $numbering->previewReceipt());
+        $this->assertSame('PBM-2026-10-0001', $numbering->previewReceipt('urgent'));
+    }
+
+    public function test_urgent_numbering_skips_existing_manual_numbers_and_does_not_reuse_deleted_numbers(): void
+    {
+        $this->supplier->update(['uses_manual_po_number' => true]);
+        $this->actingAs($this->userA)->postJson(route('pembelian.store'), $this->poPayload('PEM-2026-10-0007'))
+            ->assertOk()->assertJsonPath('data.no_po', 'PEM-2026-10-0007');
+        $payload = [...$this->poPayload(), 'jenis_pembelian' => 'urgent', 'apotek_nama' => 'Apotek Mendesak'];
+        $this->getJson(route('pembelian.generateNoPO', ['jenis_pembelian' => 'urgent']))
+            ->assertOk()->assertContent('"PEM-2026-10-0008"');
+        $id = $this->postJson(route('pembelian.store'), $payload)
+            ->assertOk()->assertJsonPath('data.no_po', 'PEM-2026-10-0008')->json('data.id');
+        PembelianModel::findOrFail($id)->delete();
+        $this->postJson(route('pembelian.store'), $payload)
+            ->assertOk()->assertJsonPath('data.no_po', 'PEM-2026-10-0009');
+        $this->travelTo(now()->addMonth());
+        $this->getJson(route('pembelian.generateNoPO', ['jenis_pembelian' => 'urgent']))
+            ->assertOk()->assertContent('"PEM-2026-11-0001"');
     }
 
     private function poPayload(string $number = ''): array
