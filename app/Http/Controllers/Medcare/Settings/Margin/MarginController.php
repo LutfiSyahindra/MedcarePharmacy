@@ -52,9 +52,16 @@ class MarginController extends Controller
         ->make(true);
     }
 
-    public function getReferences($tingkat)
+    public function getReferences(Request $request, $tingkat)
     {
-        $dataReferences = $this->MarginsService->getReferences($tingkat);
+        $validated = $request->validate([
+            'margin_id' => ['nullable', 'integer', 'exists:margins,id'],
+        ]);
+
+        $dataReferences = $this->MarginsService->getReferences(
+            $tingkat,
+            isset($validated['margin_id']) ? (int) $validated['margin_id'] : null
+        );
         return response()->json($dataReferences);
     }
 

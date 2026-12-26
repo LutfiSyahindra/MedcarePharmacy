@@ -221,30 +221,32 @@ class MarginsService
         return $deleted;
     }
 
-    public function getReferences($tingkat)
+    public function getReferences($tingkat, ?int $marginId = null)
     {
-        switch ($tingkat) {
-            case 'kategori':
-                $data = CategoryModel::select('id', 'name')->get();
-                break;
-            case 'golongan':
-                $data = GolonganModel::select('id', 'nama')->get();
-                break;
-            case 'main_golongan':
-                $data = MainGolonganModel::select('id', 'nama')->get();
-                break;
-            case 'sub_golongan':
-                $data = SubGolonganModel::select('id', 'nama')->get();
-                break;
-            case 'obat':
-                $data = MasterObatModel::select('id', 'nama_obat as nama')->get();
-                break;
-            default:
-                $data = collect();
-                break;
+        $query = match ($tingkat) {
+            'kategori' => CategoryModel::select('id', 'name'),
+            'golongan' => GolonganModel::select('id', 'nama'),
+            'main_golongan' => MainGolonganModel::select('id', 'nama'),
+            'sub_golongan' => SubGolonganModel::select('id', 'nama'),
+            'obat' => MasterObatModel::select('id', 'nama_obat as nama'),
+            default => null,
+        };
+
+        if ($query === null) {
+            return collect();
         }
 
-        return $data;
+        if (in_array($tingkat, ['golongan', 'main_golongan', 'sub_golongan'], true)) {
+            $assignedReferences = MarginsModel::query()
+                ->select('reference_id')
+                ->where('tingkat', $tingkat)
+                ->whereNotNull('reference_id')
+                ->when($marginId !== null, fn ($query) => $query->where('id', '!=', $marginId));
+
+            $query->whereNotIn('id', $assignedReferences);
+        }
+
+        return $query->get();
     }
 
     public function updateStatus($id, $status)

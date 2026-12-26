@@ -127,7 +127,8 @@
 
             return $.ajax({
                 url: "{{ route("margin.getReferences", ":tingkat") }}".replace(':tingkat', tingkat),
-                type: 'GET'
+                type: 'GET',
+                data: isEditMode ? { margin_id: $('#marginsId').val() } : {}
             }).done(function(response) {
                 if (referenceSelect.hasClass('select2-hidden-accessible')) {
                     referenceSelect.select2('destroy');
@@ -146,7 +147,7 @@
                 referenceSelect.val(isMultiple ? normalizedSelected : (normalizedSelected[0] || null)).trigger('change');
 
                 if (!response || response.length === 0) {
-                    $('#referenceHint').text('Belum ada reference untuk tingkat ini.');
+                    $('#referenceHint').text('Tidak ada reference yang tersedia untuk tingkat ini.');
                 } else {
                     $('#referenceHint').text(isMultiple ?
                         'Pilih satu atau lebih reference untuk dibuat sekaligus.' :
