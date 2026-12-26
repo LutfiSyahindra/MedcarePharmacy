@@ -75,17 +75,35 @@ class MarginsService
                 ->values();
 
             if ($referenceIds->isNotEmpty()) {
-                $references->put($level, $model::query()->whereIn('id', $referenceIds)->get()->keyBy('id'));
+                $query = $model::query()->whereIn('id', $referenceIds);
+
+                if ($level === 'main_golongan') {
+                    $query->with('golongan:id,nama');
+                } elseif ($level === 'sub_golongan') {
+                    $query->with(['mainGolongan:id,golongan_id,nama', 'mainGolongan.golongan:id,nama']);
+                }
+
+                $references->put($level, $query->get()->keyBy('id'));
             }
         }
 
         $dataMargins = [];
         foreach ($Margins as $r) {
             $reference = $references->get($r->tingkat)?->get($r->reference_id);
+            $referenceName = $reference?->name ?? $reference?->nama ?? $reference?->nama_obat ?? '-';
+            $mainGolongan = $r->tingkat === 'sub_golongan' ? $reference?->mainGolongan : null;
+            $golongan = match ($r->tingkat) {
+                'main_golongan' => $reference?->golongan,
+                'sub_golongan' => $mainGolongan?->golongan,
+                default => null,
+            };
             $persentase = ($r->faktor_jual - 1) * 100;
             $dataMargins[] = [
                 'id' => $r->id,
-                'reference_id' => $reference?->name ?? $reference?->nama ?? $reference?->nama_obat ?? '-',
+                'reference_id' => $referenceName,
+                'golongan_name' => $golongan?->nama,
+                'main_golongan_name' => $mainGolongan?->nama,
+                'reference_search' => implode(' ', array_filter([$referenceName, $mainGolongan?->nama, $golongan?->nama])),
                 'faktor_jual' => $r->faktor_jual,
                 'persentase' => number_format($persentase).'%',
                 'tingkat' => $r->tingkat,

@@ -449,6 +449,16 @@
         color: var(--margin-muted);
     }
 
+    .margin-reference-parent {
+        display: block;
+        max-width: 300px;
+        margin-top: .2rem;
+        font-size: .75rem;
+        line-height: 1.4;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
     .margin-factor-badge,
     .margin-tier-badge,
     .margin-percent-badge {

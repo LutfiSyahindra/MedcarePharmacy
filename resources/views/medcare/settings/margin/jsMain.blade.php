@@ -290,17 +290,28 @@
                 },
                 {
                     data: 'reference_id',
-                    name: 'reference_id',
+                    name: 'reference_search',
                     render: function(data, type, row) {
                         if (type !== 'display') return data;
 
                         const safeReference = MarginUI.escapeHtml(data);
+                        const parentDetails = [];
+
+                        if (row.tingkat === 'sub_golongan') {
+                            parentDetails.push(`<small class="margin-reference-parent">Main Golongan: ${MarginUI.escapeHtml(row.main_golongan_name || '-')}</small>`);
+                        }
+
+                        if (row.tingkat === 'main_golongan' || row.tingkat === 'sub_golongan') {
+                            parentDetails.push(`<small class="margin-reference-parent">Golongan: ${MarginUI.escapeHtml(row.golongan_name || '-')}</small>`);
+                        }
+
                         return `
                             <div class="margin-reference">
                                 <span class="margin-avatar">${MarginUI.getInitials(data)}</span>
                                 <div>
                                     <strong title="${safeReference}">${safeReference}</strong>
                                     <small>${MarginUI.tierLabel(row.tingkat)}</small>
+                                    ${parentDetails.join('')}
                                 </div>
                             </div>
                         `;

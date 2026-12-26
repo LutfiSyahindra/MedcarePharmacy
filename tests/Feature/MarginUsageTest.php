@@ -67,6 +67,39 @@ class MarginUsageTest extends TestCase
             ->assertJsonPath('used_batch_count', 2);
     }
 
+    public function test_table_includes_and_searches_parent_classifications(): void
+    {
+        $main = MarginsModel::create([
+            'tingkat' => 'main_golongan', 'reference_id' => $this->medicine->main_golongan_id, 'faktor_jual' => 1.1,
+        ]);
+        $group = MarginsModel::create([
+            'tingkat' => 'golongan', 'reference_id' => $this->medicine->golongan_id, 'faktor_jual' => 1.1,
+        ]);
+        $missing = MarginsModel::create([
+            'tingkat' => 'sub_golongan', 'reference_id' => 99999, 'faktor_jual' => 1.1,
+        ]);
+
+        $rows = collect($this->getJson(route('margin.table'))->assertOk()->json('data'))->keyBy('id');
+        $this->assertSame('Sub Margin', $rows[$this->margin->id]['reference_id']);
+        $this->assertSame('Main Margin', $rows[$this->margin->id]['main_golongan_name']);
+        $this->assertSame('Golongan Margin', $rows[$this->margin->id]['golongan_name']);
+        $this->assertSame('Main Margin', $rows[$main->id]['reference_id']);
+        $this->assertSame('Golongan Margin', $rows[$main->id]['golongan_name']);
+        $this->assertNull($rows[$main->id]['main_golongan_name']);
+        $this->assertNull($rows[$group->id]['golongan_name']);
+        $this->assertNull($rows[$group->id]['main_golongan_name']);
+        $this->assertSame('-', $rows[$missing->id]['reference_id']);
+        $this->assertNull($rows[$missing->id]['golongan_name']);
+        $this->assertNull($rows[$missing->id]['main_golongan_name']);
+
+        foreach (['Golongan Margin' => 3, 'Main Margin' => 2] as $keyword => $count) {
+            $this->getJson(route('margin.table', [
+                'columns' => [['data' => 'reference_id', 'name' => 'reference_search', 'searchable' => 'true']],
+                'search' => ['value' => $keyword],
+            ]))->assertOk()->assertJsonPath('recordsFiltered', $count)->assertJsonCount($count, 'data');
+        }
+    }
+
     public function test_existing_option_reprices_only_used_stock_across_branches_and_records_history(): void
     {
         $first = $this->batch(['diskon' => 10, 'ppn' => 11, 'biaya_lain' => 50]);

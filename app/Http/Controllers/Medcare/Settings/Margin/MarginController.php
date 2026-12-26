@@ -48,7 +48,7 @@ class MarginController extends Controller
             ';
         })
 
-        ->rawColumns(['actions'])
+        ->rawColumns(['actions', 'golongan_name', 'main_golongan_name'])
         ->make(true);
     }
 
