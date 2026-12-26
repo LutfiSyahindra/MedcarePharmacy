@@ -10,12 +10,8 @@
 
 @section("content")
     @php
-        $marginPriority = $marginPriority ?? ["sub_golongan", "main_golongan", "golongan"];
-        $marginPriorityOptions = $marginPriorityOptions ?? [
-            "sub_golongan" => "Sub Golongan",
-            "main_golongan" => "Main Golongan",
-            "golongan" => "Golongan",
-        ];
+        $marginPriority = $marginPriority ?? \App\Services\Settings\Margins\MarginsService::DEFAULT_PRIORITY;
+        $marginPriorityOptions = $marginPriorityOptions ?? \App\Services\Settings\Margins\MarginsService::priorityOptions();
     @endphp
     <div class="margin-page">
         @include("medcare.settings.margin.modalMain")
@@ -37,14 +33,14 @@
             <form id="marginPriorityForm" class="margin-priority-form">
                 @csrf
                 <div class="margin-priority-grid">
-                    @foreach ([0, 1, 2] as $index)
+                    @foreach ($marginPriority as $index => $priorityLevel)
                         <div class="margin-priority-item">
                             <span class="margin-priority-number">{{ $index + 1 }}</span>
                             <div class="margin-priority-body">
                                 <label class="form-label" for="marginPriority{{ $index }}">Prioritas {{ $index + 1 }}</label>
                                 <select id="marginPriority{{ $index }}" name="priority[]" class="form-select margin-priority-select">
                                     @foreach ($marginPriorityOptions as $value => $label)
-                                        <option value="{{ $value }}" @selected(($marginPriority[$index] ?? null) === $value)>{{ $label }}</option>
+                                        <option value="{{ $value }}" @selected($priorityLevel === $value)>{{ $label }}</option>
                                     @endforeach
                                 </select>
                             </div>

@@ -3,7 +3,7 @@
         const marginSubmitDefault = '<i class="mdi mdi-content-save-outline"></i>Simpan Margin';
         const marginSubmitUpdate = '<i class="mdi mdi-content-save-edit-outline"></i>Update Margin';
         const marginPrioritySubmitDefault = '<i class="mdi mdi-content-save-outline"></i>Simpan Prioritas';
-        const marginPriorityDefault = ['sub_golongan', 'main_golongan', 'golongan'];
+        const marginPriorityDefault = @json(\App\Services\Settings\Margins\MarginsService::DEFAULT_PRIORITY);
         const marginPriorityOptions = @json($marginPriorityOptions ?? []);
         let isEditMode = false;
 
@@ -238,7 +238,7 @@
                 Swal.fire({
                     icon: 'warning',
                     title: 'Prioritas belum valid',
-                    text: 'Pilih Sub Golongan, Main Golongan, dan Golongan tanpa duplikasi.'
+                    text: 'Pilih Obat, Sub Golongan, Main Golongan, dan Golongan tanpa duplikasi.'
                 });
                 return;
             }

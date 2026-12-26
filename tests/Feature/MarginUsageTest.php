@@ -6,12 +6,14 @@ use App\Models\BranchModel;
 use App\Models\GolonganModel;
 use App\Models\MainGolonganModel;
 use App\Models\MarginsModel;
+use App\Models\MarginSetting;
 use App\Models\MasterObatModel;
 use App\Models\Menu\Stok\RiwayatHargaModel;
 use App\Models\Menu\Stok\StokBatchModel;
 use App\Models\SatuansModel;
 use App\Models\SubGolonganModel;
 use App\Models\User;
+use App\Services\Menu\Stok\StockService;
 use App\Services\Settings\Margins\MarginsService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use RuntimeException;
@@ -44,6 +46,98 @@ class MarginUsageTest extends TestCase
             'tingkat' => 'sub_golongan', 'reference_id' => $sub->id, 'faktor_jual' => 1.2, 'is_active' => true,
         ]);
         $this->actingAs($this->user);
+    }
+
+    public function test_medicine_margin_is_the_default_first_priority_and_sets_the_price_preview(): void
+    {
+        $service = app(MarginsService::class);
+        $medicineMargin = $service->createMargins([
+            'tingkat' => 'obat', 'reference_id' => $this->medicine->id, 'faktor_jual' => 1.5,
+        ]);
+
+        $this->get(route('margin.margin'))->assertOk()
+            ->assertViewHas('marginPriority', ['obat', 'sub_golongan', 'main_golongan', 'golongan'])
+            ->assertSee('id="marginPriority3"', false);
+        $this->assertSame($medicineMargin->id, $service->activeMarginForObat($this->medicine)->id);
+
+        $batch = $this->batch();
+        $preview = app(StockService::class)->batchSellingPriceMarginPreview($batch);
+        $this->assertSame(1500.0, $preview['harga_jual']);
+        $this->assertSame('obat', $preview['margin_tingkat']);
+        $this->assertSame('Obat Margin', $preview['margin_reference']);
+        $this->assertSame(1200.0, (float) $batch->refresh()->harga_jual);
+    }
+
+    public function test_legacy_priority_puts_medicine_first_and_preserves_the_saved_classification_order(): void
+    {
+        MarginSetting::create([
+            'key' => 'margin_priority',
+            'value' => ['priority' => ['golongan', 'main_golongan', 'sub_golongan']],
+        ]);
+        $service = app(MarginsService::class);
+        $medicineMargin = $service->createMargins([
+            'tingkat' => 'obat', 'reference_id' => $this->medicine->id, 'faktor_jual' => 1.5,
+        ]);
+
+        $this->assertSame(['obat', 'golongan', 'main_golongan', 'sub_golongan'], $service->marginPriority());
+        $this->assertSame($medicineMargin->id, $service->activeMarginForObat($this->medicine)->id);
+    }
+
+    public function test_saved_priority_can_place_a_classification_before_medicine_and_clear_the_cached_selection(): void
+    {
+        $service = app(MarginsService::class);
+        $medicineMargin = $service->createMargins([
+            'tingkat' => 'obat', 'reference_id' => $this->medicine->id, 'faktor_jual' => 1.5,
+        ]);
+        $groupMargin = $service->createMargins([
+            'tingkat' => 'golongan', 'reference_id' => $this->medicine->golongan_id, 'faktor_jual' => 1.1,
+        ]);
+        $this->assertSame($medicineMargin->id, $service->activeMarginForObat($this->medicine)->id);
+
+        $priority = ['golongan', 'obat', 'main_golongan', 'sub_golongan'];
+        $this->putJson(route('margin.priority.update'), ['priority' => $priority])
+            ->assertOk()->assertJsonPath('priority', $priority);
+
+        $this->assertSame($priority, MarginSetting::where('key', 'margin_priority')->firstOrFail()->value['priority']);
+        $this->assertSame($groupMargin->id, $service->activeMarginForObat($this->medicine)->id);
+        $this->assertSame(1100.0, app(StockService::class)->batchSellingPriceMarginPreview($this->batch())['harga_jual']);
+    }
+
+    public function test_inactive_medicine_margin_falls_back_through_the_active_classifications(): void
+    {
+        $service = app(MarginsService::class);
+        $medicineMargin = $service->createMargins([
+            'tingkat' => 'obat', 'reference_id' => $this->medicine->id, 'faktor_jual' => 1.5, 'is_active' => false,
+        ]);
+        $mainMargin = $service->createMargins([
+            'tingkat' => 'main_golongan', 'reference_id' => $this->medicine->main_golongan_id, 'faktor_jual' => 1.3,
+        ]);
+        $groupMargin = $service->createMargins([
+            'tingkat' => 'golongan', 'reference_id' => $this->medicine->golongan_id, 'faktor_jual' => 1.1,
+        ]);
+
+        foreach ([$this->margin, $mainMargin, $groupMargin] as $expected) {
+            $this->assertSame($expected->id, $service->activeMarginForObat($this->medicine)->id);
+            $service->updateStatus($expected->id, false);
+        }
+
+        $this->assertNull($service->activeMarginForObat($this->medicine));
+        $service->updateStatus($medicineMargin->id, true);
+        $this->assertSame($medicineMargin->id, $service->activeMarginForObat($this->medicine)->id);
+    }
+
+    public function test_priority_requires_all_four_levels_without_duplicates_or_unsupported_levels(): void
+    {
+        $original = app(MarginsService::class)->marginPriority();
+
+        foreach ([
+            ['sub_golongan', 'main_golongan', 'golongan'],
+            ['obat', 'obat', 'main_golongan', 'golongan'],
+            ['kategori', 'sub_golongan', 'main_golongan', 'golongan'],
+        ] as $priority) {
+            $this->putJson(route('margin.priority.update'), ['priority' => $priority])->assertUnprocessable();
+            $this->assertSame($original, MarginSetting::where('key', 'margin_priority')->firstOrFail()->value['priority']);
+        }
     }
 
     public function test_table_and_edit_mark_usage_and_count_distinct_products(): void

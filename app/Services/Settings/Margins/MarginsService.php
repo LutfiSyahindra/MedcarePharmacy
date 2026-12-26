@@ -17,12 +17,14 @@ class MarginsService
     public const PRIORITY_KEY = 'margin_priority';
 
     public const DEFAULT_PRIORITY = [
+        'obat',
         'sub_golongan',
         'main_golongan',
         'golongan',
     ];
 
     public const PRIORITY_OPTIONS = [
+        'obat' => 'Obat',
         'sub_golongan' => 'Sub Golongan',
         'main_golongan' => 'Main Golongan',
         'golongan' => 'Golongan',
@@ -185,6 +187,7 @@ class MarginsService
         }
 
         return match ($margin->tingkat) {
+            'obat' => $obat->nama_obat,
             'sub_golongan' => $obat->subGolongan->nama ?? null,
             'main_golongan' => $obat->mainGolongan->nama ?? null,
             'golongan' => $obat->golongan->nama ?? null,
@@ -285,6 +288,11 @@ class MarginsService
             ->values()
             ->all();
 
+        // Older settings only contain the three classification levels.
+        if (! in_array('obat', $cleanPriority, true)) {
+            array_unshift($cleanPriority, 'obat');
+        }
+
         foreach (self::DEFAULT_PRIORITY as $level) {
             if (! in_array($level, $cleanPriority, true)) {
                 $cleanPriority[] = $level;
@@ -297,6 +305,7 @@ class MarginsService
     private function referenceIdForObat(MasterObatModel $obat, string $tingkat): ?int
     {
         $referenceId = match ($tingkat) {
+            'obat' => $obat->getKey(),
             'sub_golongan' => $obat->sub_golongan_id,
             'main_golongan' => $obat->main_golongan_id,
             'golongan' => $obat->golongan_id,

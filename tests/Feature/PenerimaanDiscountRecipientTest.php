@@ -29,6 +29,35 @@ class PenerimaanDiscountRecipientTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_receipt_preview_and_posting_use_medicine_margin_before_its_group_margin(): void
+    {
+        [$user, $receipt, $detail] = $this->receiptContext('OBAT-PRIORITY');
+        $group = GolonganModel::create(['kode' => 'OBAT-PRIORITY', 'nama' => 'Golongan Prioritas']);
+        $detail->obat->update(['golongan_id' => $group->id]);
+        $groupMargin = MarginsModel::create([
+            'tingkat' => 'golongan', 'reference_id' => $group->id, 'faktor_jual' => 1.2,
+        ]);
+        $medicineMargin = MarginsModel::create([
+            'tingkat' => 'obat', 'reference_id' => $detail->obat_id, 'faktor_jual' => 1.5,
+        ]);
+
+        $this->actingAs($user)->getJson(route('penerimaan.hargaJualPreview', $receipt->id))
+            ->assertOk()->assertJsonPath('details.0.margin_tingkat', 'obat')
+            ->assertJsonPath('details.0.margin_reference', 'Obat OBAT-PRIORITY')
+            ->assertJsonPath('details.0.faktor_jual', 1.5)
+            ->assertJsonPath('details.0.harga_jual', 14235.75);
+
+        $this->putJson(route('penerimaan.post', $receipt->id), ['diskon_untuk' => 'pasien'])
+            ->assertOk()->assertJsonPath('selling_prices.0.harga_jual', 14235.75);
+
+        $batch = $detail->refresh()->stokBatch;
+        $this->assertSame(14235.75, (float) $batch->harga_jual);
+        $this->assertSame($medicineMargin->id, $batch->margin_id);
+        $this->assertSame('1.500', $batch->margin_factor);
+        $this->assertNotNull($medicineMargin->refresh()->used_at);
+        $this->assertNull($groupMargin->refresh()->used_at);
+    }
+
     public function test_urgent_receipt_can_mix_manual_final_price_and_margin_per_stock_unit(): void
     {
         [$user, $receipt, $detail] = $this->receiptContext('URGENT-MIXED');

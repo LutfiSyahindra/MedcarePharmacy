@@ -72,11 +72,11 @@ class MarginController extends Controller
     public function updatePriority(Request $request)
     {
         $validated = $request->validate([
-            'priority' => ['required', 'array', 'size:3'],
+            'priority' => ['required', 'array', 'size:'.count(MarginsService::priorityOptions())],
             'priority.*' => ['required', 'string', 'distinct', Rule::in(array_keys(MarginsService::priorityOptions()))],
         ], [
             'priority.required' => 'Prioritas margin wajib diisi.',
-            'priority.size' => 'Prioritas margin harus memuat Sub Golongan, Main Golongan, dan Golongan.',
+            'priority.size' => 'Prioritas margin harus memuat Obat, Sub Golongan, Main Golongan, dan Golongan.',
             'priority.*.distinct' => 'Setiap tingkat margin hanya boleh dipilih satu kali.',
         ]);
 
