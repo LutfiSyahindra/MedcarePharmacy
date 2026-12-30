@@ -113,6 +113,12 @@
             </div>
         </header>
 
+        <div id="posSessionAlert" class="alert alert-warning d-none" role="status" aria-live="polite">
+            <span id="posSessionMessage"></span>
+            <a id="posSessionLogin" href="{{ route('login') }}" target="_blank" rel="noopener" class="alert-link d-none">Login di tab baru</a>
+            <button id="posSessionRetry" type="button" class="btn btn-sm btn-outline-dark ms-2">Periksa sesi</button>
+        </div>
+
         <div class="pos-workspace is-stage-product" id="posWorkspace" data-cashier-stage="product">
             <header class="pos-selling-header" aria-label="Profil pembeli">
                 <section class="pos-customer-card" id="posCustomerCard" aria-label="Profil pembeli">
@@ -1119,5 +1125,6 @@
 @endsection
 
 @push("scripts")
+    <script src="{{ asset('assets/js/pos-session.js') }}"></script>
     @include("medcare.menu.penjualan.pos.jsMain")
 @endpush

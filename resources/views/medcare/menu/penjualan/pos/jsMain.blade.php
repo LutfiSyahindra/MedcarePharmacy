@@ -55,9 +55,60 @@
 
         $.ajaxSetup({
             headers: {
+                "Accept": "application/json",
                 "X-CSRF-TOKEN": $('meta[name="csrf-token"]').attr("content")
             }
         });
+
+        const posSessionInterval = {{ max(1000, min(60000, (int) config('session.lifetime', 120) * 20000)) }};
+        const posSession = PosSession.create({
+            userId: @json(auth()->id()),
+            token: $('meta[name="csrf-token"]').attr('content'),
+            intervalMs: posSessionInterval,
+            refreshRequest: () => new Promise((resolve, reject) => $.ajax({
+                url: '{{ route("session.csrf-token") }}',
+                dataType: 'json',
+                cache: false,
+                global: false,
+                timeout: 15000
+            }).done(resolve).fail((xhr, statusText) => reject({
+                status: xhr.status, statusText, responseJSON: xhr.responseJSON
+            }))),
+            sendRequest: options => $.ajax(options),
+            onToken: token => {
+                $('meta[name="csrf-token"]').attr('content', token);
+                $('input[name="_token"]').val(token);
+                $.ajaxSetup({ headers: { 'X-CSRF-TOKEN': token } });
+            },
+            onState: () => updateConnectionState()
+        });
+
+        function keepPosSessionAlive() {
+            if (navigator.onLine) posSession.refresh().catch(() => {});
+        }
+
+        // Browser timers can pause during sleep or while a tab is in the background.
+        window.addEventListener('focus', keepPosSessionAlive);
+        window.addEventListener('online', keepPosSessionAlive);
+        document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') keepPosSessionAlive();
+        });
+        $('#posSessionRetry').on('click', keepPosSessionAlive);
+        setInterval(keepPosSessionAlive, posSessionInterval);
+        keepPosSessionAlive();
+
+        function posAjax(options) {
+            const deferred = $.Deferred();
+            posSession.request(options).then(
+                response => deferred.resolve(response),
+                error => deferred.reject(error)
+            );
+            return deferred.promise();
+        }
+
+        function posPost(url, data) {
+            return posAjax({ url, method: 'POST', data });
+        }
 
         function activePosBranch() {
             return posBranches.find(branch => Number(branch.id) === Number(activeBranchId)) || null;
@@ -331,7 +382,7 @@
             const normalHtml = button.html();
             button.prop('disabled', true).html('<i class="mdi mdi-loading mdi-spin"></i> Membuka kasir...');
 
-            $.post(urls.shiftOpen, {
+            posPost(urls.shiftOpen, {
                 branch_id: branch.id,
                 opening_amount: Number($('#openingCashAmount').val()) || 0,
                 opening_notes: $('#openingCashNotes').val()
@@ -375,7 +426,7 @@
             }).then(result => {
                 if (!result.isConfirmed) return;
                 const branch = activePosBranch();
-                $.post(urls.shiftMovement, {
+                posPost(urls.shiftMovement, {
                     branch_id: branch.id,
                     type,
                     amount: result.value.amount,
@@ -414,7 +465,7 @@
                 })
             }).then(result => {
                 if (!result.isConfirmed) return;
-                $.post(urls.shiftClose, {
+                posPost(urls.shiftClose, {
                     branch_id: branch.id,
                     ...result.value
                 }).done(response => {
@@ -1126,9 +1177,22 @@
 
         function updateConnectionState() {
             const isOnline = navigator.onLine;
+            const state = posSession.state;
+            const needsLogin = state === 'expired' || state === 'account_changed';
+            const messages = {
+                expired: 'Sesi kasir berakhir. Login dengan akun yang sama di tab baru, lalu kembali ke sini. Data transaksi tetap ada selama halaman ini tidak ditutup atau dimuat ulang. ',
+                account_changed: 'Akun login berubah. Login kembali dengan akun kasir semula sebelum melanjutkan transaksi. ',
+                stale: 'Token sesi belum dapat diperbarui. Klik Periksa sesi sebelum mencoba menyimpan kembali.',
+                unavailable: 'Sesi belum dapat diperiksa. Periksa koneksi; data transaksi tetap ada di layar. Pembayaran tidak dikirim ulang otomatis.'
+            };
+            const label = !isOnline ? 'Mode offline' : needsLogin ? 'Perlu login'
+                : state === 'ready' ? 'Sistem online' : 'Memeriksa sesi';
             $('#posConnection')
-                .toggleClass('is-offline', !isOnline)
-                .html(`<i class="mdi mdi-circle"></i> ${isOnline ? 'Sistem online' : 'Mode offline'}`);
+                .toggleClass('is-offline', !isOnline || state !== 'ready')
+                .html(`<i class="mdi mdi-circle"></i> ${label}`);
+            $('#posSessionAlert').toggleClass('d-none', !messages[state]);
+            $('#posSessionMessage').text(messages[state] || '');
+            $('#posSessionLogin').toggleClass('d-none', !needsLogin);
         }
 
         window.addEventListener('online', updateConnectionState);
@@ -3711,43 +3775,39 @@
             const normalHtml = button.html();
             button.prop('disabled', true).html(`<i class="mdi mdi-loading mdi-spin"></i> ${loadingText}`);
 
-            $.ajax({
+            posAjax({
                 url,
                 method: 'POST',
                 contentType: 'application/json',
-                data: JSON.stringify(payload),
-                success: function(response) {
-                    Swal.fire({
-                        icon: 'success',
-                        title: response.message,
-                        toast: true,
-                        position: 'top-end',
-                        timer: 2500,
-                        timerProgressBar: true,
-                        showConfirmButton: false
-                    });
+                data: JSON.stringify(payload)
+            }).done(function(response) {
+                Swal.fire({
+                    icon: 'success',
+                    title: response.message,
+                    toast: true,
+                    position: 'top-end',
+                    timer: 2500,
+                    timerProgressBar: true,
+                    showConfirmButton: false
+                });
 
-                    const transaction = response.transaction || {};
-                    $('#draftId').val(transaction.status === 'draft' ? transaction.id : '');
-                    recalculateTotals();
+                const transaction = response.transaction || {};
+                $('#draftId').val(transaction.status === 'draft' ? transaction.id : '');
+                recalculateTotals();
 
-                    if (transaction.status === 'completed') {
-                        lastReceiptId = transaction.id;
-                        lastReceiptCanPrintLabels = Boolean(transaction.can_print_labels);
-                        $('#printLastReceiptBtn').prop('disabled', false);
-                        newTransaction();
-                        showReceiptModal(transaction.id, true, lastReceiptCanPrintLabels);
-                        refreshCashierShift();
-                    }
-
-                },
-                error: function(xhr) {
-                    showAjaxError(xhr, 'Transaksi gagal disimpan.');
-                },
-                complete: function() {
-                    button.html(normalHtml);
-                    recalculateTotals();
+                if (transaction.status === 'completed') {
+                    lastReceiptId = transaction.id;
+                    lastReceiptCanPrintLabels = Boolean(transaction.can_print_labels);
+                    $('#printLastReceiptBtn').prop('disabled', false);
+                    newTransaction();
+                    showReceiptModal(transaction.id, true, lastReceiptCanPrintLabels);
+                    refreshCashierShift();
                 }
+            }).fail(function(xhr) {
+                showAjaxError(xhr, 'Transaksi gagal disimpan.');
+            }).always(function() {
+                button.html(normalHtml);
+                recalculateTotals();
             });
         }
 
@@ -3973,6 +4033,20 @@
         window.resumeDraft = resumeDraft;
 
         function showAjaxError(xhr, fallback) {
+            if (xhr.status === 401 || xhr.status === 419 || xhr.code === 'account_changed') {
+                keepPosSessionAlive();
+                const needsLogin = xhr.status === 401 || xhr.code === 'account_changed';
+                Swal.fire({
+                    icon: 'warning',
+                    title: 'Periksa sesi kasir',
+                    text: needsLogin
+                        ? 'Login dengan akun kasir yang sama di tab baru, lalu kembali ke sini. Data transaksi tetap ada; jangan muat ulang halaman ini.'
+                        : 'Token sesi perlu diperbarui sebelum menyimpan kembali. Data transaksi tetap ada; jangan muat ulang halaman ini.',
+                    footer: needsLogin ? '<a href="{{ route("login") }}" target="_blank" rel="noopener">Login di tab baru</a>' : undefined,
+                    confirmButtonText: 'Periksa sesi'
+                }).then(keepPosSessionAlive);
+                return;
+            }
             const errors = xhr.responseJSON?.errors || {};
             const firstError = Object.values(errors)[0]?.[0];
             Swal.fire('Gagal', firstError || xhr.responseJSON?.message || fallback, 'error');
