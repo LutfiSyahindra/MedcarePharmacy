@@ -60,8 +60,9 @@
                 const factor = row.find('.purchase-conversion-factor');
                 const stockUnit = Boolean(select.val()) && String(select.val()) === String(context.medicine.satuan_id);
                 const isUsed = Boolean(row.data('is-used'));
-                select.prop('disabled', isUsed || purchaseConversionSaves.size > 0);
-                factor.prop('readonly', stockUnit || isUsed);
+                const isLocked = isUsed && !$('#purchaseApplyConversionToTransactions').prop('checked');
+                select.prop('disabled', isLocked || purchaseConversionSaves.size > 0);
+                factor.prop('readonly', stockUnit || isLocked);
                 if (stockUnit) factor.val(1);
                 row.find('.purchase-conversion-equation span').text(select.val()
                     ? `1 ${select.find('option:selected').text()} = ${formatStockQuantity(factor.val()) || '...'} ${context.medicine.satuan.nama}`
@@ -71,8 +72,8 @@
                 const existing = row.data('conversion-id');
                 const changed = existing && (String(select.val()) !== String(row.data('original-unit')) || Number(factor.val()) !== Number(row.data('original-factor')));
                 row.find('.purchase-conversion-row-status').toggleClass('is-existing', Boolean(existing))
-                    .text(existing ? (isUsed ? 'Dipakai PO' : changed ? 'Diubah' : 'Tersimpan') + (row.data('is-default') ? ' · Utama' : '') : 'Baru');
-                row.find('.purchase-conversion-lock-note').toggleClass('d-none', !isUsed);
+                    .text(existing ? (changed ? 'Diubah' : isUsed ? 'Dipakai PO' : 'Tersimpan') + (row.data('is-default') ? ' · Utama' : '') : 'Baru');
+                row.find('.purchase-conversion-lock-note').toggleClass('d-none', !isLocked);
                 select.find('option').each(function() {
                     $(this).prop('disabled', Boolean(this.value) && this.value !== String(select.val()) && selectedUnits.includes(this.value));
                 });
@@ -134,6 +135,7 @@
             const medicine = medicineCatalogById.get(medicineId);
             const context = { row, medicineId, medicine, session: purchaseEntrySession, units: [], selectedConversionId: String(row.find('.satuan-select').val() || '') };
             purchaseConversionContext = context;
+            $('#purchaseApplyConversionToTransactions').prop('checked', false);
             $('#purchaseConversionMedicineCode').text(medicine?.kode_obat || 'Obat');
             $('#purchaseConversionMedicine').text(medicine?.nama_obat || '');
             $('#purchaseConversionStockUnit').text(medicine?.satuan?.nama || 'Belum tersedia');
@@ -192,6 +194,18 @@
             updateUnitLoadingState();
         });
         $('#purchaseAddConversion').on('click', function() { addPurchaseConversionRow(); });
+        $('#purchaseApplyConversionToTransactions').on('change', function() {
+            if (!this.checked) {
+                $('#purchaseConversionRows .purchase-conversion-row').each(function() {
+                    const row = $(this);
+                    if (!row.data('is-used')) return;
+                    row.find('.purchase-conversion-unit').val(String(row.data('original-unit')));
+                    row.find('.purchase-conversion-factor').val(row.data('original-factor'));
+                });
+            }
+            showPurchaseConversionError('');
+            updatePurchaseConversionRows();
+        });
         $('#purchaseConversionRows').on('click', '.purchase-remove-conversion', function() {
             const row = $(this).closest('.purchase-conversion-row');
             if (row.data('conversion-id') || $('#purchaseConversionRows .purchase-conversion-row').length <= 1) return;
@@ -233,7 +247,10 @@
                 return;
             }
             const selectedUnitId = rows.find('.purchase-conversion-use:checked').closest('.purchase-conversion-row').find('.purchase-conversion-unit').val();
-            const payload = { obat_id: context.medicineId, conversions, selected_satuan_id: selectedUnitId };
+            const payload = {
+                obat_id: context.medicineId, conversions, selected_satuan_id: selectedUnitId,
+                apply_to_transactions: $('#purchaseApplyConversionToTransactions').prop('checked')
+            };
             purchaseConversionSaves.add(context.medicineId);
             showPurchaseConversionError('');
             $('#purchaseConversionModal input, #purchaseConversionModal select, #purchaseConversionModal button').prop('disabled', true);
@@ -254,7 +271,9 @@
                         row.data('satuan-terpilih', response.selected_id).removeData('server-errors');
                         renderPurchaseMedicineUnits(row, list, response.selected_id);
                         recalculatePurchaseRow(row);
-                        row.find('.purchase-conversion-success').removeClass('d-none').text('Konversi tersimpan. Satuan pilihan sudah dipakai di PO.');
+                        row.find('.purchase-conversion-success').removeClass('d-none').text(response.po_sync
+                            ? `Konversi tersimpan. ${response.po_sync.updated_items} item PO dan ${response.po_sync.updated_receipt_items} item penerimaan disinkronkan.`
+                            : 'Konversi tersimpan. Satuan pilihan sudah dipakai di PO.');
                     });
                     closePurchaseConversionModal();
                     markPurchaseDirty();

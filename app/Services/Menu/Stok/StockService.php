@@ -85,6 +85,136 @@ class StockService
         return $movement;
     }
 
+    public function correctReceiptConversions(array $corrections): int
+    {
+        $prepared = collect();
+        foreach ($corrections as $correction) {
+            ['receipt' => $receipt, 'detail' => $detail, 'original' => $original, 'branch_id' => $branchId] = $correction;
+            $delta = round($this->receiptStockQuantity($detail) - $this->receiptStockQuantity($original), 2);
+            if (abs($delta) < 0.005
+                && $this->samePrice((float) $original->harga_beli_stok, (float) $detail->harga_beli_stok)
+                && $this->samePrice((float) $original->biaya_lain_stok, (float) $detail->biaya_lain_stok)) {
+                continue;
+            }
+
+            $batchId = $original->stok_batch_id ?: KartuStokModel::where('reference_type', PenerimaanBarangModel::class)
+                ->where('reference_id', $receipt->id)->where('reference_detail_id', $detail->id)
+                ->where('branch_id', $branchId)->where('qty_masuk', '>', 0)->orderByDesc('id')->value('stok_batch_id');
+            $batch = StokBatchModel::where('branch_id', $branchId)->where('obat_id', $detail->obat_id)
+                ->whereKey($batchId)->lockForUpdate()->first();
+            if (! $batch) {
+                throw ValidationException::withMessages([
+                    'konversi' => 'Batch stok untuk penerimaan '.$receipt->nomor_penerimaan.' tidak ditemukan. Periksa stok penerimaan sebelum mengubah konversi.',
+                ]);
+            }
+            $detail->stok_batch_id = $batch->id;
+            $prepared->push([
+                ...$correction, 'batch' => $batch, 'delta' => $delta,
+                'selling_price' => $this->receiptConversionSellingPrice($batch, $detail, $original),
+            ]);
+        }
+
+        $adjusted = [];
+        foreach ($prepared->groupBy(fn ($correction) => $correction['batch']->id) as $batchCorrections) {
+            $batch = $batchCorrections->first()['batch'];
+            if (round((float) $batch->qty + $batchCorrections->sum('delta'), 2) < 0) {
+                throw ValidationException::withMessages([
+                    'konversi' => 'Konversi baru pada batch '.$batch->no_batch.' akan membuat stok negatif karena stok sudah digunakan.',
+                ]);
+            }
+
+            // Reconcile all quantities before splitting cost layers. Shared receipts can
+            // otherwise move stock away before the next receipt's reduction is applied.
+            foreach ($batchCorrections->sortByDesc('delta') as $correction) {
+                if (abs($correction['delta']) < 0.005) {
+                    continue;
+                }
+                $this->recordMovement([
+                    ...$this->receiptConversionCorrectionPayload($correction),
+                    'qty' => abs($correction['delta']),
+                    'jenis_mutasi' => $correction['delta'] > 0 ? 'penyesuaian_masuk' : 'penyesuaian_keluar',
+                    'preserve_batch_cost' => true,
+                ]);
+                $adjusted[$correction['detail']->id] = true;
+            }
+        }
+
+        foreach ($prepared as $correction) {
+            $batch = $correction['batch']->refresh();
+            $detail = $correction['detail'];
+            if ($this->samePrice((float) $batch->harga_beli, (float) $detail->harga_beli_stok)
+                && $this->samePrice((float) $batch->biaya_lain, (float) $detail->biaya_lain_stok)
+                && $this->samePrice((float) $batch->harga_jual, $correction['selling_price'])) {
+                continue;
+            }
+            $availableQty = min($this->receiptStockQuantity($detail), (float) $batch->qty);
+            if ($availableQty <= 0) {
+                continue;
+            }
+
+            // Keep historical outbound movements and unrelated receipt costs intact.
+            $payload = $this->receiptConversionCorrectionPayload($correction);
+            $this->recordMovement([
+                ...$payload, 'qty' => $availableQty, 'jenis_mutasi' => 'penyesuaian_keluar', 'preserve_batch_cost' => true,
+            ]);
+            $movement = $this->recordMovement([
+                ...$payload,
+                'qty' => $availableQty,
+                'jenis_mutasi' => 'penyesuaian_masuk',
+                'separate_cost_layer' => true,
+                'diskon' => $batch->diskon,
+                'ppn' => $batch->ppn,
+                'harga_jual' => $correction['selling_price'],
+                'alasan_harga' => 'Penyesuaian harga jual per '.$detail->satuan_stok.' karena perubahan konversi penerimaan '
+                    .$correction['receipt']->nomor_penerimaan.' (1 '.$detail->satuan_beli.' = '.$detail->konversi_satuan.' '.$detail->satuan_stok.').',
+                'margin_id' => $batch->margin_id,
+                'margin_factor' => $batch->margin_factor,
+            ]);
+            $detail->stok_batch_id = $movement->stok_batch_id;
+            $adjusted[$detail->id] = true;
+        }
+
+        return count($adjusted);
+    }
+
+    private function receiptConversionSellingPrice(
+        StokBatchModel $batch,
+        PenerimaanBarangDetailModel $detail,
+        PenerimaanBarangDetailModel $original
+    ): float {
+        $taxAndDiscount = (1 - $this->discountPercent($batch->diskon) / 100)
+            * (1 + $this->percent($batch->ppn) / 100);
+        $oldMarginPrice = round((float) $batch->harga_beli * $taxAndDiscount * (float) $batch->margin_factor
+            + max(0, (float) $batch->biaya_lain), 2);
+        if ($batch->margin_factor === null || ! $this->samePrice((float) $batch->harga_jual, $oldMarginPrice)) {
+            // A manually overridden price may still retain the batch's margin metadata.
+            return round((float) $batch->harga_jual * $this->receiptConversion($original) / $this->receiptConversion($detail), 2);
+        }
+
+        // Keep the margin used by this batch, rather than adopting a newer margin rule.
+        $basePrice = max(0, (float) $detail->harga_beli_stok) * $taxAndDiscount;
+
+        return round($basePrice * (float) $batch->margin_factor + max(0, (float) $detail->biaya_lain_stok), 2);
+    }
+
+    private function receiptConversionCorrectionPayload(array $correction): array
+    {
+        ['receipt' => $receipt, 'detail' => $detail, 'original' => $original, 'batch' => $batch] = $correction;
+
+        return [
+            'branch_id' => $correction['branch_id'], 'obat_id' => $detail->obat_id, 'stok_batch_id' => $batch->id,
+            'no_batch' => $batch->no_batch, 'expired_date' => $batch->expired_date,
+            'harga_beli' => (float) $detail->harga_beli_stok, 'biaya_lain' => (float) $detail->biaya_lain_stok,
+            'tanggal_mutasi' => now(), 'reference_type' => PenerimaanBarangModel::class,
+            'reference_id' => $receipt->id, 'reference_detail_id' => $detail->id,
+            'nomor_referensi' => $receipt->nomor_penerimaan,
+            'keterangan' => 'Perubahan konversi penerimaan '.$receipt->nomor_penerimaan
+                .' dari 1 '.($original->satuan_beli ?: 'satuan').' = '.$original->konversi_satuan
+                .' menjadi 1 '.$detail->satuan_beli.' = '.$detail->konversi_satuan.' '.$detail->satuan_stok,
+            'created_by' => Auth::id(),
+        ];
+    }
+
     public function reverseReceipt(PenerimaanBarangModel $penerimaan, PenerimaanBarangDetailModel $detail): KartuStokModel
     {
         $detail->loadMissing(['purchaseOrderDetail.satuanKonversi.satuan', 'obat.satuan']);

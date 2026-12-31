@@ -31,6 +31,13 @@
             <button type="button" id="purchaseAddConversion" class="btn purchase-conversion-add" disabled>
                 <i class="mdi mdi-plus-circle-outline" aria-hidden="true"></i> Tambah Satuan Konversi
             </button>
+            <div class="border rounded p-3 mt-3">
+                <div class="form-check">
+                    <input type="checkbox" class="form-check-input" id="purchaseApplyConversionToTransactions" value="1" aria-describedby="purchaseApplyConversionHelp">
+                    <label class="form-check-label fw-semibold" for="purchaseApplyConversionToTransactions">Terapkan ke PO dan penerimaan</label>
+                </div>
+                <p class="small text-muted mt-2 mb-0" id="purchaseApplyConversionHelp">Perbarui transaksi terkait, termasuk yang sudah diterima atau diposting. Stok, HPP, dan harga jual per satuan stok ikut disesuaikan. Harga jual manual mengikuti rasio konversi. Jumlah kemasan, nilai faktur, dan status dokumen tetap.</p>
+            </div>
             <div id="purchaseConversionError" class="alert alert-danger mt-3 mb-0 d-none" role="alert"></div>
         </div>
         <div class="purchase-conversion-footer">
@@ -67,6 +74,6 @@
             <label class="purchase-conversion-choice"><input type="radio" class="form-check-input purchase-conversion-use" name="purchase_conversion_selected" required> Pakai di PO</label>
         </div>
         <div class="purchase-conversion-equation"><i class="mdi mdi-swap-horizontal" aria-hidden="true"></i><span></span></div>
-        <small class="purchase-conversion-lock-note d-none"><i class="mdi mdi-lock-outline" aria-hidden="true"></i> Satuan dan isi dikunci karena sudah digunakan dalam PO.</small>
+        <small class="purchase-conversion-lock-note d-none"><i class="mdi mdi-lock-outline" aria-hidden="true"></i> Sudah dipakai PO. Centang Terapkan ke PO dan penerimaan untuk mengubah satuan atau isinya.</small>
     </div>
 </template>

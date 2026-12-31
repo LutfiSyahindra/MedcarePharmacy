@@ -60,6 +60,8 @@
         }
 
         function clearValidation() {
+            $('#applyKonversiToTransactions').removeClass('is-invalid');
+            $('#applyKonversiToTransactionsError').removeClass('d-block').text('');
             if (ui.clearValidation) {
                 ui.clearValidation('#konversiForm');
                 return;
@@ -76,6 +78,12 @@
 
             Object.keys(errors || {}).forEach(function(key) {
                 const message = errors[key][0] || 'Field tidak valid';
+                if (key === 'apply_to_transactions') {
+                    $('#applyKonversiToTransactions').addClass('is-invalid');
+                    $('#applyKonversiToTransactionsError').addClass('d-block').text(message);
+                    messages.push(message);
+                    return;
+                }
                 const parts = key.split('.');
                 const field = parts[0];
                 const index = Number(parts[1]);
@@ -458,6 +466,7 @@
 
         function openEditor(row) {
             activeObatRow = row;
+            $('#applyKonversiToTransactions').prop('checked', false);
             clearValidation();
 
             $('#activeObatId').val(row.id);

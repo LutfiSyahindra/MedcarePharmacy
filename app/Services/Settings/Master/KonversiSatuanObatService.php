@@ -308,6 +308,7 @@ class KonversiSatuanObatService
         $konversiValues = array_values($data['konversi'] ?? []);
         $conversionIds = array_values($data['conversion_id'] ?? []);
         $defaultValues = array_values($data['is_default'] ?? []);
+        $applyToTransactions = (bool) ($data['apply_to_transactions'] ?? false);
 
         $filledSatuan = array_filter($satuanIds, fn ($value) => $value !== null && $value !== '');
 
@@ -317,7 +318,7 @@ class KonversiSatuanObatService
             ]);
         }
 
-        $poSync = DB::transaction(function () use ($obat, $satuanIds, $konversiValues, $conversionIds, $defaultValues, $branchIds) {
+        $poSync = DB::transaction(function () use ($obat, $satuanIds, $konversiValues, $conversionIds, $defaultValues, $branchIds, $applyToTransactions) {
             MasterObatModel::whereKey($obat->id)->lockForUpdate()->firstOrFail();
             $defaultIndex = null;
 
@@ -347,19 +348,28 @@ class KonversiSatuanObatService
                         ->where('id', $conversionId)
                         ->lockForUpdate()
                         ->firstOrFail();
-                    $this->assertConversionCanChange($conversion, $payload);
+                    $this->assertConversionCanChange($conversion, $payload, $applyToTransactions, $branchIds);
                     $conversion->update($payload);
 
                     continue;
                 }
 
-                $this->createOrUpdateKonversi($payload);
+                $this->createOrUpdateKonversi($payload, $applyToTransactions, $branchIds);
             }
 
-            return $this->syncMissingPurchaseOrderUnits([$obat->id], $branchIds);
+            return $this->syncPurchaseOrderUnits([$obat->id], $branchIds, $applyToTransactions);
         }, 3);
 
         return [...$this->getObatKonversiDetail($obat->id), 'po_sync' => $poSync];
+    }
+
+    public function syncPurchaseOrderUnits(array $medicineIds, array $branchIds, bool $applyToTransactions = false): array
+    {
+        if ($applyToTransactions) {
+            return app(PurchaseOrderConversionSyncService::class)->synchronize($medicineIds, $branchIds);
+        }
+
+        return $this->syncMissingPurchaseOrderUnits($medicineIds, $branchIds);
     }
 
     public function syncMissingPurchaseOrderUnits(array $medicineIds, array $branchIds): array
@@ -410,17 +420,37 @@ class KonversiSatuanObatService
         }, 3);
     }
 
-    private function assertConversionCanChange(KonversiSatuanModel $conversion, array $data): void
+    private function assertConversionCanChange(KonversiSatuanModel $conversion, array $data, bool $applyToTransactions = false, array $branchIds = []): void
     {
         $changesUnit = (int) $conversion->obat_id !== (int) ($data['obat_id'] ?? $conversion->obat_id)
             || (int) $conversion->satuan_id !== (int) ($data['satuan_id'] ?? $conversion->satuan_id)
             || (int) $conversion->konversi !== (int) ($data['konversi'] ?? $conversion->konversi);
 
-        if ($changesUnit && PembelianDetailModel::where('satuan_konversi', $conversion->id)->lockForUpdate()->first(['id'])) {
-            throw ValidationException::withMessages([
-                'konversi' => 'Satuan dan isi konversi ini sudah dipakai PO sehingga tidak dapat diubah. Tambahkan satuan lain untuk konversi baru.',
-            ]);
+        if (! $changesUnit) {
+            return;
         }
+
+        $usedDetails = PembelianDetailModel::where('satuan_konversi', $conversion->id)->lockForUpdate()->get();
+        if ($usedDetails->isEmpty()) {
+            return;
+        }
+
+        if ($applyToTransactions && (int) $conversion->obat_id === (int) ($data['obat_id'] ?? $conversion->obat_id)) {
+            // PO units reference this shared master directly, so every affected branch must be accessible.
+            $accessibleOrders = PembelianModel::whereIn('branch_id', $branchIds)
+                ->whereIn('id', $usedDetails->pluck('purchase_order_id'))->lockForUpdate()->pluck('id');
+            if ($usedDetails->contains(fn ($detail) => ! $accessibleOrders->contains($detail->purchase_order_id))) {
+                throw ValidationException::withMessages([
+                    'apply_to_transactions' => 'Konversi ini juga dipakai PO cabang di luar akses Anda. Gunakan akun yang dapat mengakses semua cabang terkait untuk menerapkan perubahan.',
+                ]);
+            }
+
+            return;
+        }
+
+        throw ValidationException::withMessages([
+            'konversi' => 'Satuan dan isi konversi ini sudah dipakai PO. Pilih Terapkan ke PO dan penerimaan untuk memperbarui transaksi terkait, atau tambahkan satuan lain.',
+        ]);
     }
 
     public function ensureSingleDefault($obatId, $activeConversionId): void
@@ -430,13 +460,13 @@ class KonversiSatuanObatService
             ->update(['is_default' => 0]);
     }
 
-    public function createOrUpdateKonversi($data)
+    public function createOrUpdateKonversi($data, bool $applyToTransactions = false, array $branchIds = [])
     {
-        return DB::transaction(function () use ($data) {
+        return DB::transaction(function () use ($data, $applyToTransactions, $branchIds) {
             $konversi = KonversiSatuanModel::where('obat_id', $data['obat_id'])
                 ->where('satuan_id', $data['satuan_id'])->lockForUpdate()->first();
             if ($konversi) {
-                $this->assertConversionCanChange($konversi, $data);
+                $this->assertConversionCanChange($konversi, $data, $applyToTransactions, $branchIds);
                 $konversi->update($data);
             } else {
                 $konversi = KonversiSatuanModel::create($data);
@@ -460,11 +490,11 @@ class KonversiSatuanObatService
         return $this->KonversiSatuanObatRepository->findByIdKonversi($id);
     }
 
-    public function updateKonversi($id, array $data)
+    public function updateKonversi($id, array $data, bool $applyToTransactions = false, array $branchIds = [])
     {
-        return DB::transaction(function () use ($id, $data) {
+        return DB::transaction(function () use ($id, $data, $applyToTransactions, $branchIds) {
             $konversi = KonversiSatuanModel::whereKey($id)->lockForUpdate()->firstOrFail();
-            $this->assertConversionCanChange($konversi, $data);
+            $this->assertConversionCanChange($konversi, $data, $applyToTransactions, $branchIds);
             $konversi->update($data);
 
             if ((int) ($data['is_default'] ?? 0) === 1) {

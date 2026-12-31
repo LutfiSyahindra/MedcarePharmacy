@@ -110,6 +110,10 @@ class KonversiSatuanObatController extends Controller
     private function poSyncMessage(array $summary): string
     {
         $message = $summary['updated_items'].' item pada '.$summary['updated_orders'].' PO ikut diperbarui.';
+        if (isset($summary['updated_receipt_items'])) {
+            $message .= ' '.$summary['updated_receipt_items'].' item pada '.$summary['updated_receipts'].' penerimaan ikut diperbarui, termasuk yang sudah diposting.';
+            $message .= ' '.$summary['adjusted_stock_items'].' item stok disesuaikan.';
+        }
         if ($summary['protected_items']) {
             $message .= ' '.$summary['protected_items'].' item PO dilindungi karena sudah memiliki penerimaan atau status PO sudah ditutup.';
         }
@@ -179,6 +183,7 @@ class KonversiSatuanObatController extends Controller
         $validated = $request->validate([
             'conversion_id' => 'nullable|array',
             'conversion_id.*' => 'nullable|integer|exists:obat_satuan_conversions,id',
+            'apply_to_transactions' => ['nullable', 'boolean'],
             'satuan_id' => 'required|array|min:1',
             'satuan_id.*' => 'required|integer|exists:satuans,id',
             'konversi' => 'required|array|min:1',
@@ -218,16 +223,20 @@ class KonversiSatuanObatController extends Controller
             ],
             'konversi'  => 'required|integer|min:1',
             'is_default' => 'nullable|in:0,1',
+            'apply_to_transactions' => ['nullable', 'boolean'],
         ]);
 
         $validated['is_default'] = (int) $request->input('is_default', 0);
+        $applyToTransactions = $request->boolean('apply_to_transactions');
+        unset($validated['apply_to_transactions']);
 
-        $result = DB::transaction(function () use ($id, $validated) {
-            $conversion = $this->KonversiSatuanObatService->updateKonversi($id, $validated);
+        $result = DB::transaction(function () use ($id, $validated, $applyToTransactions) {
+            $branchIds = BranchAccess::userBranchIds();
+            $conversion = $this->KonversiSatuanObatService->updateKonversi($id, $validated, $applyToTransactions, $branchIds);
 
             return [
                 'conversion' => $conversion,
-                'po_sync' => $this->KonversiSatuanObatService->syncMissingPurchaseOrderUnits([$conversion->obat_id], BranchAccess::userBranchIds()),
+                'po_sync' => $this->KonversiSatuanObatService->syncPurchaseOrderUnits([$conversion->obat_id], $branchIds, $applyToTransactions),
             ];
         }, 3);
 

@@ -33,9 +33,17 @@
                         <span class="konversi-preview-label"><i class="mdi mdi-eye-outline" aria-hidden="true"></i>Pratinjau konversi</span>
                         <div class="konversi-live-preview" id="konversiLivePreview" aria-live="polite">Belum ada baris konversi yang siap disimpan.</div>
                     </div>
+                    <div class="konversi-transaction-option">
+                        <label for="applyKonversiToTransactions">
+                            <input class="form-check-input" type="checkbox" id="applyKonversiToTransactions" name="apply_to_transactions" value="1" aria-describedby="applyKonversiToTransactionsHelp">
+                            <strong>Terapkan ke PO dan penerimaan</strong>
+                        </label>
+                        <p id="applyKonversiToTransactionsHelp">Perbarui satuan dan isi konversi pada PO serta penerimaan terkait, termasuk yang sudah diterima atau diposting. Stok, HPP, dan harga jual per satuan stok ikut disesuaikan. Harga jual manual mengikuti rasio konversi. Jumlah kemasan, nilai faktur, dan status dokumen tetap.</p>
+                        <div class="invalid-feedback" id="applyKonversiToTransactionsError" role="alert"></div>
+                    </div>
                     <details class="konversi-policy">
                         <summary>Bagaimana konversi Utama digunakan pada PO?</summary>
-                        <p>Satuan kosong pada PO tanpa penerimaan ikut memakai konversi Utama, atau satu-satunya konversi yang tersedia. Jumlah dan nilai PO tetap. PO yang sudah mempunyai penerimaan dilindungi.</p>
+                        <p>Satuan kosong pada PO memakai konversi Utama, atau satu-satunya konversi yang tersedia. Untuk mengubah konversi yang sudah dipakai transaksi, centang Terapkan ke PO dan penerimaan. Tanpa pilihan ini, hanya satuan kosong pada PO tanpa penerimaan yang dilengkapi.</p>
                     </details>
                 </form>
             </div>

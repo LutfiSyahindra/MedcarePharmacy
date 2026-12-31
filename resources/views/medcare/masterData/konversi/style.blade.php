@@ -156,6 +156,10 @@
     .konversi-modal-note { display: flex; gap: .6rem; padding: .85rem; border: 1px solid #e4ece7; border-radius: 10px; background: #fff; color: var(--obat-muted); font-size: .68rem; line-height: 1.7; }
     .konversi-modal-note > i { flex-shrink: 0; color: #087f73; font-size: 1.15rem; }
     .konversi-modal-note > div { min-width: 0; flex: 1; }
+    .konversi-transaction-option { margin-top: 1rem; padding: .9rem 1rem; border: 1px solid #dcebe3; border-radius: 12px; background: #f8fbf9; }
+    .konversi-transaction-option label { display: flex; align-items: center; gap: .65rem; min-height: 32px; cursor: pointer; font-size: .78rem; color: #365d50; }
+    .konversi-transaction-option .form-check-input { flex: 0 0 auto; margin: 0; }
+    .konversi-transaction-option p { margin: .4rem 0 0; color: var(--obat-muted); font-size: .7rem; line-height: 1.7; }
     .konversi-policy { margin-top: 1rem; color: var(--obat-muted); font-size: .68rem; line-height: 1.7; }
     .konversi-policy summary { width: fit-content; color: #526d64; cursor: pointer; font-weight: 600; }
     .konversi-policy p { margin: .6rem 0 0; padding: .75rem; border-left: 2px solid #9dc9b6; background: #eef5f1; }

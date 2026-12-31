@@ -246,6 +246,7 @@ class PembelianController extends Controller
         $batch = $request->has('conversions');
         $validated = $request->validate([
             'obat_id' => ['required', 'integer', 'exists:master_obats,id'],
+            'apply_to_transactions' => ['nullable', 'boolean'],
             ...($batch ? [
                 'conversions' => ['required', 'array', 'list', 'min:1', 'max:20'],
                 'conversions.*.id' => ['nullable', 'integer', 'distinct'],
@@ -265,6 +266,8 @@ class PembelianController extends Controller
 
         $result = DB::transaction(function () use ($validated, $rows, $selectedUnitId, $batch, $conversionService) {
             $medicine = MasterObatModel::with('satuan')->lockForUpdate()->findOrFail($validated['obat_id']);
+            $applyToTransactions = (bool) ($validated['apply_to_transactions'] ?? false);
+            $branchIds = BranchAccess::userBranchIds();
 
             if (! $medicine->satuan) {
                 throw ValidationException::withMessages([
@@ -315,7 +318,7 @@ class PembelianController extends Controller
                             $conversionService->updateKonversi($conversion->id, [
                                 'satuan_id' => $row['satuan_id'],
                                 'konversi' => $row['konversi'],
-                            ]);
+                            ], $applyToTransactions, $branchIds);
                         } catch (ValidationException $exception) {
                             throw ValidationException::withMessages([
                                 'conversions.'.$index.'.konversi' => collect($exception->errors())->flatten()->all(),
@@ -342,7 +345,11 @@ class PembelianController extends Controller
             $conversions = KonversiSatuanModel::with('satuan:id,nama')->where('obat_id', $medicine->id)
                 ->orderByDesc('is_default')->orderBy('konversi')->orderBy('id')->get();
 
-            return ['conversions' => $conversions, 'selected' => $conversions->firstWhere('satuan_id', $selectedUnitId), 'created' => $created, 'updated' => $updated];
+            return [
+                'conversions' => $conversions, 'selected' => $conversions->firstWhere('satuan_id', $selectedUnitId),
+                'created' => $created, 'updated' => $updated,
+                'po_sync' => $applyToTransactions ? $conversionService->syncPurchaseOrderUnits([$medicine->id], $branchIds, true) : null,
+            ];
         }, 3);
 
         return response()->json([
@@ -351,6 +358,7 @@ class PembelianController extends Controller
             'selected_id' => $result['selected']->id,
             'created_count' => $result['created'],
             'updated_count' => $result['updated'],
+            'po_sync' => $result['po_sync'],
             'message' => 'Satuan konversi berhasil disimpan dan dapat langsung digunakan pada PO.',
         ], $result['created'] > 0 ? 201 : 200);
     }
