@@ -11,8 +11,23 @@
         const medicineHistoryItems = new Map();
         const medicineHistorySelectedItems = new Map();
 
+        function setMedicineHistoryFiltersOpen(open) {
+            $('#medicineHistoryFilterFields').toggleClass('is-open', open);
+            $('#toggleMedicineHistoryFilters').attr('aria-expanded', String(open));
+            if (!open) {
+                $('#medicineHistorySearch').select2('close');
+                $('#medicineHistoryDistributor').select2('close');
+            }
+        }
+
+        function updateMedicineHistoryFilterSummary() {
+            $('#medicineHistoryFilterSummary').text(medicineHistoryId && medicineHistoryDistributorId ? 'Distributor dan obat dipilih'
+                : medicineHistoryDistributorId ? 'Distributor dipilih' : medicineHistoryId ? 'Obat dipilih' : 'Semua distributor dan obat');
+        }
+
         function updateMedicineHistoryOrderSelection() {
             const selected = Array.from(medicineHistorySelectedItems.values());
+            $('#medicineHistoryOrderTools').toggleClass('has-selection', selected.length > 0);
             $('#medicineHistorySelectedCount').text(selected.length
                 ? `${medicineHistoryNumber(selected.length)} obat dipilih - ${selected[0].supplier}`
                 : 'Belum ada obat dipilih');
@@ -228,6 +243,7 @@
             $('#medicineHistoryStatus').text('Memuat riwayat pembelian...');
             $('#retryMedicineHistory, #medicineHistoryPagination').addClass('d-none');
             $('#medicineHistoryCount').text('');
+            $('#medicineHistoryMobileCount').text('');
         }
 
         function updateMedicineHistoryHeading(medicine = null) {
@@ -264,6 +280,9 @@
                     $('#medicineHistoryCount').text(total === 0 ? '0 hasil'
                         : response.data.length === 0 ? `${medicineHistoryNumber(total)} item pembelian`
                         : `${medicineHistoryNumber(response.pagination.from)}-${medicineHistoryNumber(response.pagination.to)} dari ${medicineHistoryNumber(total)} item pembelian`);
+                    $('#medicineHistoryMobileCount').text(total === 0 ? '0 hasil'
+                        : response.data.length === 0 ? `${medicineHistoryNumber(total)} item`
+                        : `${medicineHistoryNumber(response.pagination.from)}-${medicineHistoryNumber(response.pagination.to)} / ${medicineHistoryNumber(total)}`);
                     $('#medicineHistoryPage').text(`${medicineHistoryPage} / ${response.pagination.last_page}`);
                     $('#previousMedicineHistory').prop('disabled', medicineHistoryPage <= 1);
                     $('#nextMedicineHistory').prop('disabled', medicineHistoryPage >= response.pagination.last_page);
@@ -291,11 +310,13 @@
             setMedicineHistorySelection();
             $('#medicineHistoryDistributor').val(null).trigger('change.select2');
             $('#resetMedicineHistorySearch').prop('disabled', true);
+            updateMedicineHistoryFilterSummary();
         }
 
         function applyMedicineHistorySearch() {
             medicineHistoryId = String($('#medicineHistorySearch').val() || '');
             medicineHistoryDistributorId = String($('#medicineHistoryDistributor').val() || '');
+            updateMedicineHistoryFilterSummary();
             $('#resetMedicineHistorySearch').prop('disabled', !medicineHistoryId && !medicineHistoryDistributorId);
             if (!medicineHistoryDialog.open) return;
             loadMedicineHistory();
@@ -309,6 +330,8 @@
             medicineHistoryItems.clear();
             $('#medicineHistoryOrderError').text('');
             medicineHistoryId = id ? String(id) : '';
+            updateMedicineHistoryFilterSummary();
+            setMedicineHistoryFiltersOpen(false);
             const medicine = medicineCatalogById.get(medicineHistoryId);
             if (medicineHistoryId) {
                 setMedicineHistorySelection({ id: medicineHistoryId, name: medicine?.nama_obat || 'Obat terpilih', code: medicine?.kode_obat || '' });
@@ -324,6 +347,9 @@
         }
 
         $('#openMedicinePurchaseHistory').on('click', function() { openMedicineHistory(null, this); });
+        $('#toggleMedicineHistoryFilters').on('click', function() {
+            setMedicineHistoryFiltersOpen(!$('#medicineHistoryFilterFields').hasClass('is-open'));
+        });
         $('#showAllMedicineHistory').on('click', function() {
             setMedicineHistorySelection();
             applyMedicineHistorySearch();
