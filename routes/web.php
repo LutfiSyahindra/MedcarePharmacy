@@ -303,6 +303,8 @@ Route::middleware('auth')->group(function () {
         Route::get('/pembelian/getDistributor', [PembelianController::class, 'getDistributor'])->name('pembelian.getDistributor');
         Route::get('/pembelian/generateNoPO', [PembelianController::class, 'generateNoPO'])->name('pembelian.generateNoPO');
         Route::get('/pembelian/getObat', [PembelianController::class, 'getObat'])->name('pembelian.getObat');
+        Route::get('/pembelian/riwayat-obat', [PembelianController::class, 'medicinePurchaseHistory'])->name('pembelian.medicinePurchaseHistory');
+        Route::get('/pembelian/riwayat-obat/filter', [PembelianController::class, 'medicinePurchaseHistoryOptions'])->name('pembelian.medicinePurchaseHistoryOptions');
         Route::post('/pembelian/store', [PembelianController::class, 'store'])
             ->middleware(\App\Http\Middleware\EnsurePurchaseOrderSaveIsIdempotent::class)->name('pembelian.store');
         Route::get('/pembelian/{id}/edit', [PembelianController::class, 'edit'])->name('pembelian.edit');

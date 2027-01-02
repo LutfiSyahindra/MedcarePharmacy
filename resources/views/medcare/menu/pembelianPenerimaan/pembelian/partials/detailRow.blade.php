@@ -10,6 +10,9 @@
         <label class="form-label purchase-cell-label">Obat</label>
         <select class="form-select obat-select" data-width="100%" name="obat_id[]" required></select>
         <div class="purchase-current-stock is-empty"><span>Pilih obat untuk melihat stok saat ini</span></div>
+        <button type="button" class="btn btn-outline-primary purchase-open-history" aria-haspopup="dialog" aria-controls="medicinePurchaseHistory" disabled>
+            <i class="mdi mdi-history" aria-hidden="true"></i> Riwayat harga &amp; diskon
+        </button>
         <div class="purchase-row-errors text-danger" aria-live="polite"></div>
     </td>
     <td class="purchase-unit-field">

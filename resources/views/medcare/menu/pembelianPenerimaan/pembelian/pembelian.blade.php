@@ -11,6 +11,7 @@
     @include("medcare.menu.pembelianPenerimaan.pembelian.partials.modalFormStyle")
     @include("medcare.menu.pembelianPenerimaan.pembelian.partials.mobileFormStyle")
     @include("medcare.menu.pembelianPenerimaan.pembelian.partials.purchaseTypeStyle")
+    @include("medcare.menu.pembelianPenerimaan.pembelian.partials.historyStyle")
 @endpush
 
 @section("content")
@@ -23,6 +24,7 @@
         @include("medcare.menu.pembelianPenerimaan.pembelian.modalMain")
         @include("medcare.menu.pembelianPenerimaan.pembelian.partials.purchaseTypeModal")
         @include("medcare.menu.pembelianPenerimaan.pembelian.modalDetail")
+        @include("medcare.menu.pembelianPenerimaan.pembelian.partials.historyModal")
 
         <nav class="page-breadcrumb">
             <ol class="breadcrumb">
@@ -111,6 +113,17 @@
                 </div>
             </article>
         </div>
+
+        <section class="purchase-history-entry" aria-labelledby="purchaseHistoryEntryTitle">
+            <div>
+                <h5 id="purchaseHistoryEntryTitle"><i class="mdi mdi-history" aria-hidden="true"></i> Obat yang Pernah Dibeli</h5>
+                <p>Cari obat dan distributor, bandingkan harga serta diskon, lalu pilih obat untuk membuat PO.</p>
+            </div>
+            <button type="button" id="openMedicinePurchaseHistory" class="btn btn-primary"
+                aria-haspopup="dialog" aria-controls="medicinePurchaseHistory">
+                <i class="mdi mdi-format-list-bulleted" aria-hidden="true"></i> Lihat Semua Riwayat Obat
+            </button>
+        </section>
 
         <section class="purchase-table-section" id="purchaseTableSection">
             <div class="purchase-table-toolbar">

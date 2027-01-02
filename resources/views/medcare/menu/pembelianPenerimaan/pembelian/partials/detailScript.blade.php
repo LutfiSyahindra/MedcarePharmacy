@@ -84,6 +84,8 @@
                 row.innerHTML = `
                     <td data-label="Nama Obat"><div class="purchase-detail-medicine"><strong>${escapeHtml(name)}</strong>
                         ${code ? `<small>${escapeHtml(code)}</small>` : ''}
+                        <button type="button" class="btn btn-outline-primary purchase-open-history" data-medicine-id="${escapeHtml(medicineId)}"
+                            aria-haspopup="dialog" aria-controls="medicinePurchaseHistory"><i class="mdi mdi-history" aria-hidden="true"></i> Riwayat harga &amp; diskon</button>
                         ${classifications ? `<div class="purchase-detail-classifications">${classifications}</div>` : ''}</div></td>
                     <td data-label="Satuan"><span class="purchase-detail-unit">${escapeHtml(unitName)}</span></td>
                     <td data-label="Qty" class="purchase-detail-numeric text-end">${Number(item.qty || 0).toLocaleString('id-ID')}</td>

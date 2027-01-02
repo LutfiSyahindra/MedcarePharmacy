@@ -7,6 +7,7 @@ use App\Models\DistributorModel;
 use App\Models\KonversiSatuanModel;
 use App\Models\MasterObatModel;
 use App\Models\SatuansModel;
+use App\Services\Menu\PembelianPenerimaan\MedicinePurchaseHistoryService;
 use App\Services\Menu\PembelianPenerimaan\PembelianService;
 use App\Services\Menu\PembelianPenerimaan\SuratPesananNarkotikaService;
 use App\Services\Menu\PembelianPenerimaan\SuratPesananOotService;
@@ -193,6 +194,41 @@ class PembelianController extends Controller
             });
 
         return response()->json($obat);
+    }
+
+    public function medicinePurchaseHistory(Request $request, MedicinePurchaseHistoryService $history)
+    {
+        $validated = $request->validate([
+            'medicine_id' => ['nullable', 'integer', 'exists:master_obats,id'],
+            'distributor_id' => ['nullable', 'integer', 'exists:distributors,id'],
+            'search' => ['nullable', 'string', 'max:150'],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
+        ]);
+        $medicine = isset($validated['medicine_id']) ? MasterObatModel::findOrFail($validated['medicine_id']) : null;
+
+        return response()->json($history->get(
+            $medicine,
+            BranchAccess::userBranchIds(),
+            (int) ($validated['page'] ?? 1),
+            $validated['search'] ?? '',
+            isset($validated['distributor_id']) ? (int) $validated['distributor_id'] : null
+        ))->header('Cache-Control', 'no-store, private');
+    }
+
+    public function medicinePurchaseHistoryOptions(Request $request, MedicinePurchaseHistoryService $history)
+    {
+        $validated = $request->validate([
+            'type' => ['required', Rule::in(['medicine', 'distributor'])],
+            'search' => ['nullable', 'string', 'max:150'],
+            'page' => ['sometimes', 'integer', 'min:1', 'max:1000000'],
+        ]);
+
+        return response()->json($history->options(
+            $validated['type'],
+            BranchAccess::userBranchIds(),
+            $validated['search'] ?? '',
+            (int) ($validated['page'] ?? 1)
+        ))->header('Cache-Control', 'no-store, private');
     }
 
     public function getKonversiSatuan(Request $request)

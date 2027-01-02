@@ -295,6 +295,10 @@
                     if (!emptyRows[index]) fragment.appendChild(row[0]);
                     row.find('.qty').val(entry.qty ?? 1);
                     row.find('.harga_estimasi_satuan').val(entry.price ?? entry.medicine.harga_beli ?? 0);
+                    if (entry.discounts) {
+                        entry.discounts.forEach((value, index) => row.find('[name="diskon_' + (index + 1) + '[]"]').val(value));
+                    }
+                    if (entry.tax !== undefined) row.find('.purchase-tax').val(entry.tax);
                     if (entry.unitId) row.data('satuan-terpilih', entry.unitId);
                     return row;
                 });
@@ -303,6 +307,7 @@
                 await waitForPendingUnitRequests();
                 if (session !== purchaseEntrySession) return;
                 hitungTotal(true);
+                markPurchaseDirty();
                 $('#pembelianForm').prop('inert', false);
                 closePurchaseAdjustments(targets[0][0]);
                 targets[0][0].scrollIntoView({ block: 'center' });

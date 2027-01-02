@@ -33,6 +33,7 @@
         let medicinePickerPage = 0;
         let purchaseTotalFrame = null;
         let purchaseDefaultTax = 11;
+        let purchaseHistoryOpening = false;
 
         @include('medcare.menu.pembelianPenerimaan.pembelian.partials.entryWorkflow')
         @include('medcare.menu.pembelianPenerimaan.pembelian.partials.unitConversion')
@@ -199,6 +200,7 @@
         }
 
         function updateCurrentStock(row, medicine) {
+            row.find('.purchase-open-history').prop('disabled', !medicine?.id);
             const stockElement = row.find('.purchase-current-stock');
 
             if (!medicine) {
@@ -487,7 +489,7 @@
             let form = $('#pembelianForm');
             purchaseSaveInProgress = false;
             resetPurchaseEntry();
-            if (!purchaseRecoveryOpening) medicineUnitCache.clear();
+            if (!purchaseRecoveryOpening && !purchaseHistoryOpening) medicineUnitCache.clear();
             $('#pembelianModalLabel').text('Form Purchase Order');
             form.trigger('reset');
             purchaseFormDatePicker.setDate(new Date());
@@ -2240,6 +2242,7 @@
 
         // --- Detail
         @include('medcare.menu.pembelianPenerimaan.pembelian.partials.detailScript')
+        @include('medcare.menu.pembelianPenerimaan.pembelian.partials.historyScript')
 
         window.lihatPembelian = function(id) {
             $.ajax({
