@@ -251,6 +251,22 @@ class KonversiSatuanTransactionSyncTest extends TestCase
         $this->assertSame('posted', $receipt->fresh()->status);
     }
 
+    public function test_fixed_package_price_survives_a_conversion_correction_into_another_cost_layer(): void
+    {
+        [$order, $poDetail] = $this->order();
+        [, $detail] = $this->receipt($order, $poDetail, 'posted');
+        app(StockService::class)->updateBatchSellingPrice(
+            $detail->fresh()->stok_batch_id, 1200, 'Harga box terpisah', $this->user->id, $this->box->id
+        );
+
+        $this->save(20)->assertOk();
+
+        $batch = $detail->fresh()->stokBatch;
+        $this->assertEquals(75, $batch->harga_jual);
+        $this->assertEquals(1200, $batch->harga_jual_satuan[$this->box->id]);
+        $this->assertEquals(40, $batch->qty);
+    }
+
     public function test_shared_receipts_are_reconciled_together_when_reducing_a_partially_consumed_batch(): void
     {
         [$order, $poDetail] = $this->order();

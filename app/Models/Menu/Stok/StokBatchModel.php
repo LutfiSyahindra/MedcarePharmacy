@@ -24,6 +24,7 @@ class StokBatchModel extends Model
         'harga_beli' => 'decimal:2',
         'biaya_lain' => 'decimal:2',
         'harga_jual' => 'decimal:2',
+        'harga_jual_satuan' => 'array',
         'margin_factor' => 'decimal:3',
         'diskon' => 'decimal:2',
         'ppn' => 'decimal:2',

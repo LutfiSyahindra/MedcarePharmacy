@@ -576,7 +576,7 @@ class PenjualanPosController extends Controller
         $prices = collect($allocations)
             ->map(function ($allocation) {
                 $price = is_array($allocation)
-                    ? ($allocation['harga_jual'] ?? null)
+                    ? ($allocation['harga_jual_pilihan'] ?? $allocation['harga_jual'] ?? null)
                     : ($allocation->harga_jual ?? null);
 
                 return $price !== null ? (float) $price : null;

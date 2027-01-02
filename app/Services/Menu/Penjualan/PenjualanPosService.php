@@ -15,6 +15,7 @@ use App\Models\PatientModel;
 use App\Models\User;
 use App\Services\Menu\Stok\StockService;
 use App\Services\Settings\Auth\RoleSettingService;
+use App\Support\SaleUnitPricing;
 use App\Support\StockOpnameAccess;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -226,7 +227,8 @@ class PenjualanPosService
             $qtyStock,
             false,
             false,
-            $selectedSellingPrice
+            $selectedSellingPrice,
+            $unit
         );
         $subtotalGross = $this->allocationSubtotal($allocations);
         $availableStock = $this->availableStock($branchId, $obat->id, $selectedSellingPrice);
@@ -429,12 +431,14 @@ class PenjualanPosService
             ];
         $priceVariants = $obat->stokBatches
             ->groupBy(fn (StokBatchModel $batch) => number_format((float) $batch->harga_jual, 2, '.', ''))
-            ->map(function (Collection $batches) {
+            ->map(function (Collection $batches) use ($obat) {
                 /** @var StokBatchModel $nextBatch */
                 $nextBatch = $batches->first();
+                $nextBatch->setRelation('obat', $obat);
 
                 return [
                     'harga_jual' => (float) $nextBatch->harga_jual,
+                    'units' => $this->stockService->batchSellingUnits($nextBatch),
                     ...$this->stockService->batchSellingPriceDiscountPreview($nextBatch),
                     'total_stok' => round((float) $batches->sum('qty'), 2),
                     'layer_count' => $batches->count(),
@@ -477,7 +481,7 @@ class PenjualanPosService
                 'qty' => (float) $firstBatch->qty,
                 'harga_jual' => (float) $firstBatch->harga_jual,
             ] : null,
-            'units' => $units,
+            'units' => $priceVariants[0]['units'] ?? $units,
         ];
     }
 
@@ -495,41 +499,7 @@ class PenjualanPosService
 
     public function unitsForProduct(MasterObatModel $obat): array
     {
-        $obat->loadMissing(['satuan', 'konversiSatuan.satuan']);
-        $units = collect();
-
-        if ($obat->satuan_id && $obat->satuan) {
-            $units->push([
-                'satuan_id' => (int) $obat->satuan_id,
-                'nama' => $obat->satuan->nama,
-                'konversi' => 1.0,
-                'is_default' => true,
-            ]);
-        }
-
-        foreach ($obat->konversiSatuan as $conversion) {
-            if (! $conversion->satuan_id || ! $conversion->satuan) {
-                continue;
-            }
-
-            $exists = $units->contains(fn ($unit) => (int) $unit['satuan_id'] === (int) $conversion->satuan_id);
-
-            if ($exists && (float) $conversion->konversi === 1.0) {
-                continue;
-            }
-
-            $units->push([
-                'satuan_id' => (int) $conversion->satuan_id,
-                'nama' => $conversion->satuan->nama,
-                'konversi' => max(1, (float) $conversion->konversi),
-                'is_default' => (bool) $conversion->is_default,
-            ]);
-        }
-
-        return $units
-            ->sortBy('konversi')
-            ->values()
-            ->all();
+        return SaleUnitPricing::units($obat);
     }
 
     private function resolveUnit(MasterObatModel $obat, ?int $satuanId): array
@@ -754,7 +724,8 @@ class PenjualanPosService
             $qtyStock,
             $commitStock,
             true,
-            $selectedSellingPrice
+            $selectedSellingPrice,
+            $unit
         );
         $subtotalGross = round($this->allocationSubtotal($allocations), 2);
 
@@ -848,7 +819,8 @@ class PenjualanPosService
         float $qtyStock,
         bool $lock,
         bool $throwIfInsufficient,
-        ?float $selectedSellingPrice = null
+        ?float $selectedSellingPrice = null,
+        ?array $unit = null
     ): array {
         if ($qtyStock <= 0) {
             throw ValidationException::withMessages([
@@ -858,6 +830,7 @@ class PenjualanPosService
 
         $remaining = $qtyStock;
         $allocations = [];
+        $runningSubtotal = 0.0;
         $batches = $this->fefoBatchQuery($branchId, $obatId, $lock, $selectedSellingPrice)->get();
 
         foreach ($batches as $batch) {
@@ -873,7 +846,26 @@ class PenjualanPosService
             }
 
             $discountPreview = $this->stockService->batchSellingPriceDiscountPreview($batch);
+            $stockUnitPrice = (float) $batch->harga_jual;
+            if ($unit && array_key_exists($unit['satuan_id'], $batch->harga_jual_satuan ?? [])) {
+                $saleQuantity = $qtyStock / $unit['konversi'];
+                if ($unit['konversi'] > 1 && abs($saleQuantity - round($saleQuantity)) > self::STOCK_EPSILON) {
+                    throw ValidationException::withMessages([
+                        'qty' => 'Harga kemasan '.$unit['nama'].' berlaku untuk jumlah utuh. Untuk eceran, pilih satuan stok.',
+                    ]);
+                }
+                $stockUnitPrice = SaleUnitPricing::price($batch, $unit) / $unit['konversi'];
+                // A fixed final unit price is independent of the receipt's supplier discount.
+                $discountPreview = [
+                    'diskon_persen' => 0.0,
+                    'diskon_untuk' => null,
+                    'harga_jual_sebelum_diskon' => $stockUnitPrice,
+                    'harga_jual_sesudah_diskon' => $stockUnitPrice,
+                ];
+            }
             $originalPrice = $discountPreview['harga_jual_sebelum_diskon'];
+            $previousSubtotal = round($runningSubtotal, 2);
+            $runningSubtotal += $take * $stockUnitPrice;
 
             $allocations[] = [
                 'stok_batch_id' => $batch->id,
@@ -881,8 +873,9 @@ class PenjualanPosService
                 'expired_date' => optional($batch->expired_date)->format('Y-m-d'),
                 'qty_stok' => round($take, 2),
                 'harga_beli' => (float) $batch->harga_beli,
-                'harga_jual' => (float) $batch->harga_jual,
-                'subtotal_gross' => round($take * (float) $batch->harga_jual, 2),
+                'harga_jual' => $stockUnitPrice,
+                'harga_jual_pilihan' => (float) $batch->harga_jual,
+                'subtotal_gross' => round(round($runningSubtotal, 2) - $previousSubtotal, 2),
                 ...$discountPreview,
                 'subtotal_sebelum_diskon' => $originalPrice !== null ? round($take * $originalPrice, 2) : null,
             ];
@@ -952,6 +945,7 @@ class PenjualanPosService
                 'expired_date' => $allocation['expired_date'],
                 'qty_stok' => (float) $allocation['qty_stok'],
                 'harga_jual' => (float) $allocation['harga_jual'],
+                'harga_jual_pilihan' => (float) $allocation['harga_jual_pilihan'],
                 'subtotal_gross' => (float) $allocation['subtotal_gross'],
                 'diskon_persen' => (float) $allocation['diskon_persen'],
                 'diskon_untuk' => $allocation['diskon_untuk'],

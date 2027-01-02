@@ -422,9 +422,9 @@
     }
 
     .stock-section-header {
-        display: flex;
+        display: grid;
+        grid-template-columns: minmax(240px, 1fr) minmax(0, 2fr);
         align-items: center;
-        justify-content: space-between;
         gap: 1rem;
         padding: 1rem;
         border-bottom: 1px solid #e5e7eb;
@@ -434,6 +434,10 @@
         display: flex;
         align-items: center;
         gap: .75rem;
+        min-width: 0;
+    }
+
+    .stock-section-title > div {
         min-width: 0;
     }
 
@@ -447,6 +451,43 @@
         gap: .5rem;
         flex-wrap: wrap;
         justify-content: flex-end;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .stock-section-tools > .stock-batch-filter-note {
+        min-width: 0;
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .stock-section-values {
+        grid-column: 1 / -1;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .stock-section-values .stock-selling-values-note {
+        width: 100%;
+        max-width: 100%;
+        min-width: 0;
+        align-items: flex-start;
+        padding: 0;
+        border-radius: 0;
+        background: transparent;
+        white-space: normal;
+    }
+
+    .stock-summary-label {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+
+    .stock-summary-values {
+        flex: 1 1 auto;
+        min-width: 0;
+        max-width: 100%;
     }
 
     .stock-table-wrap {
@@ -613,6 +654,42 @@
         font-weight: 600;
         line-height: 1.35;
         white-space: normal;
+    }
+
+    .stock-unit-values,
+    .stock-unit-line {
+        display: block;
+    }
+
+    .stock-unit-line {
+        color: #0f766e;
+        line-height: 1.5;
+        white-space: nowrap;
+    }
+
+    .stock-unit-values .stock-unit-line > strong {
+        color: inherit;
+        font-weight: 800;
+    }
+
+    .stock-unit-line.is-package {
+        color: #1d4ed8;
+    }
+
+    .stock-unit-values.is-inline {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: .25rem 1rem;
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .stock-unit-values.is-inline .stock-unit-line {
+        display: inline-block;
+        max-width: 100%;
+        white-space: normal;
+        overflow-wrap: anywhere;
     }
 
     .stock-qty-value {
@@ -1273,6 +1350,10 @@
     }
 
     @media (max-width: 1199px) {
+        .stock-section-header {
+            grid-template-columns: minmax(0, 1fr);
+        }
+
         .stock-stat-grid {
             grid-template-columns: repeat(2, minmax(0, 1fr));
         }
@@ -1284,10 +1365,13 @@
 
     @media (max-width: 767px) {
         .stock-toolbar,
-        .stock-filter-bar,
-        .stock-section-header {
+        .stock-filter-bar {
             align-items: flex-start;
             flex-direction: column;
+        }
+
+        .stock-section-header {
+            align-items: start;
         }
 
         .stock-toolbar-actions,

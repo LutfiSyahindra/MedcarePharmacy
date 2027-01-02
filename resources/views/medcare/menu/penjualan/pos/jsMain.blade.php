@@ -1395,6 +1395,7 @@
                                     ...item,
                                     harga_jual: selectedPrice,
                                     harga_jual_pilihan: selectedPrice,
+                                    units: variant.units || item.units,
                                     diskon_persen: Number(variant.diskon_persen) || 0,
                                     diskon_untuk: variant.diskon_untuk ?? null,
                                     harga_jual_sebelum_diskon: variant.harga_jual_sebelum_diskon ?? null,
@@ -1612,7 +1613,8 @@
             }
 
             selectedProduct.units.forEach(function(unit) {
-                const option = new Option(`${unit.nama} (${formatNumber(unit.konversi)} ${selectedProduct.satuan_stok})`, unit.satuan_id, false, Boolean(unit.is_default));
+                const unitPrice = unit.harga_jual !== undefined ? ` - ${formatCurrency(unit.harga_jual)}` : '';
+                const option = new Option(`${unit.nama} (${formatNumber(unit.konversi)} ${selectedProduct.satuan_stok})${unitPrice}`, unit.satuan_id, false, Boolean(unit.is_default));
                 $(option).attr('data-konversi', unit.konversi).attr('data-name', unit.nama);
                 select.append(option);
             });

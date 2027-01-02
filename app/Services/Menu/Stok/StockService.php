@@ -22,8 +22,10 @@ use App\Models\Menu\Stok\StokBatchModel;
 use App\Services\Settings\Margins\MarginsService;
 use App\Support\BranchAccess;
 use App\Support\MarginPriceHistory;
+use App\Support\SaleUnitPricing;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
 class StockService
@@ -169,6 +171,7 @@ class StockService
                     .$correction['receipt']->nomor_penerimaan.' (1 '.$detail->satuan_beli.' = '.$detail->konversi_satuan.' '.$detail->satuan_stok.').',
                 'margin_id' => $batch->margin_id,
                 'margin_factor' => $batch->margin_factor,
+                'harga_jual_satuan' => $batch->harga_jual_satuan,
             ]);
             $detail->stok_batch_id = $movement->stok_batch_id;
             $adjusted[$detail->id] = true;
@@ -491,32 +494,96 @@ class StockService
         ]);
     }
 
-    public function updateBatchSellingPrice(int $batchId, float $hargaJualBaru, string $alasan, ?int $changedBy = null): array
+    public function updateBatchSellingPrice(int $batchId, float $hargaJualBaru, string $alasan, ?int $changedBy = null, ?int $satuanId = null): array
     {
-        $batch = BranchAccess::scope(StokBatchModel::query())
-            ->lockForUpdate()
-            ->findOrFail($batchId);
+        return DB::transaction(function () use ($batchId, $hargaJualBaru, $alasan, $changedBy, $satuanId) {
+            $batch = BranchAccess::scope(StokBatchModel::with(['obat.satuan', 'obat.konversiSatuan.satuan']))
+                ->lockForUpdate()->findOrFail($batchId);
 
-        return $this->applyBatchSellingPrice($batch, $hargaJualBaru, $alasan, $changedBy);
+            return $this->applyBatchUnitSellingPrice($batch, $satuanId, $hargaJualBaru, $alasan, $changedBy);
+        });
     }
 
-    public function updateBatchSellingPriceFromMargin(int $batchId, string $alasan, ?int $changedBy = null): array
+    public function updateBatchSellingPriceFromMargin(int $batchId, string $alasan, ?int $changedBy = null, ?int $satuanId = null): array
     {
-        $batch = BranchAccess::scope(StokBatchModel::with(['obat.golongan', 'obat.mainGolongan', 'obat.subGolongan']))
-            ->lockForUpdate()
-            ->findOrFail($batchId);
-        $marginPrice = $this->batchSellingPriceMarginPreview($batch);
-        $margin = $this->marginsService->activeMarginForObat($batch->obat);
-        $this->setBatchMargin($batch, $margin);
+        return DB::transaction(function () use ($batchId, $alasan, $changedBy, $satuanId) {
+            $batch = BranchAccess::scope(StokBatchModel::with(['obat.satuan', 'obat.konversiSatuan.satuan', 'obat.golongan', 'obat.mainGolongan', 'obat.subGolongan']))
+                ->lockForUpdate()->findOrFail($batchId);
+            $unit = $this->resolveBatchSellingUnit($batch, $satuanId);
+            $marginPrice = $this->batchSellingPriceMarginPreview($batch);
+            if ((int) $unit['satuan_id'] === (int) $batch->obat->satuan_id) {
+                $this->setBatchMargin($batch, $this->marginsService->activeMarginForObat($batch->obat));
+            }
 
-        $result = $this->applyBatchSellingPrice($batch, $marginPrice['harga_jual'], $alasan, $changedBy);
-        if ($batch->isDirty()) {
-            $batch->save();
+            $result = $this->applyBatchUnitSellingPrice($batch, $satuanId, $marginPrice['harga_jual'] * $unit['konversi'], $alasan, $changedBy);
+            if ($batch->isDirty()) {
+                $batch->save();
+            }
+
+            return $result + ['margin_price' => $marginPrice];
+        });
+    }
+
+    public function batchSellingUnits(StokBatchModel $batch): array
+    {
+        return array_map(fn ($unit) => [
+            ...$unit,
+            'is_stock' => (int) $unit['satuan_id'] === (int) $batch->obat->satuan_id,
+            'harga_jual' => SaleUnitPricing::price($batch, $unit),
+            'harga_tetap' => array_key_exists($unit['satuan_id'], $batch->harga_jual_satuan ?? []),
+        ], SaleUnitPricing::units($batch->obat));
+    }
+
+    private function resolveBatchSellingUnit(StokBatchModel $batch, ?int $satuanId): array
+    {
+        $satuanId ??= $batch->obat->satuan_id;
+        foreach (SaleUnitPricing::units($batch->obat) as $unit) {
+            if ((int) $unit['satuan_id'] === (int) $satuanId) {
+                return $unit;
+            }
         }
 
-        return $result + [
-            'margin_price' => $marginPrice,
-        ];
+        throw ValidationException::withMessages(['satuan_id' => 'Satuan jual tidak terdaftar untuk obat ini.']);
+    }
+
+    private function applyBatchUnitSellingPrice(StokBatchModel $batch, ?int $satuanId, float $price, string $reason, ?int $changedBy): array
+    {
+        $unit = $this->resolveBatchSellingUnit($batch, $satuanId);
+        $price = round($price, 2);
+        if (! is_finite($price) || $price < 0 || $price > 999999999999.99) {
+            throw ValidationException::withMessages(['harga_jual_baru' => 'Harga jual harus antara 0 dan 999999999999,99.']);
+        }
+
+        $oldPrice = SaleUnitPricing::price($batch, $unit);
+        $prices = $batch->harga_jual_satuan ?? [];
+        $reason = 'Harga jual per '.$unit['nama'].': '.$reason;
+        if ((int) $unit['satuan_id'] === (int) $batch->obat->satuan_id) {
+            // Freeze existing package totals before an independent change to the retail price.
+            if (! $this->samePrice($oldPrice, $price)) {
+                foreach (SaleUnitPricing::units($batch->obat) as $otherUnit) {
+                    if ((int) $otherUnit['satuan_id'] !== (int) $unit['satuan_id']) {
+                        $prices[$otherUnit['satuan_id']] ??= SaleUnitPricing::price($batch, $otherUnit);
+                    }
+                }
+                if ($prices !== []) {
+                    $batch->harga_jual_satuan = $prices;
+                }
+            }
+
+            return $this->applyBatchSellingPrice($batch, $price, $reason, $changedBy) + ['satuan' => $unit['nama']];
+        }
+
+        $changed = ! $this->samePrice($oldPrice, $price) || ! array_key_exists($unit['satuan_id'], $prices);
+        if ($changed) {
+            $prices[$unit['satuan_id']] = $price;
+            $batch->harga_jual_satuan = $prices;
+            $batch->save();
+            $this->recordPriceHistory($batch, $oldPrice, $price, [
+                'alasan_harga' => $reason, 'created_by' => $changedBy ?? Auth::id(),
+            ]);
+        }
+
+        return ['batch' => $batch, 'changed' => $changed, 'harga_jual_lama' => $oldPrice, 'harga_jual_baru' => $price, 'satuan' => $unit['nama']];
     }
 
     public function applyUpdatedMarginToBatches(MarginsModel $margin): array
@@ -874,8 +941,10 @@ class StockService
                 || $this->samePrice((float) $batch->harga_jual, $sellingPrice);
             $marginMatches = ! $separateCostLayer || ! array_key_exists('margin_id', $payload) || (float) $batch->qty <= 0
                 || (int) $batch->margin_id === (int) $payload['margin_id'];
+            $unitPricesMatch = ! array_key_exists('harga_jual_satuan', $payload)
+                || ($batch->harga_jual_satuan ?? []) == ($payload['harga_jual_satuan'] ?? []);
 
-            if ($isInbound && (! $discountMatches || ! $taxMatches || ! $purchaseCostMatches || ! $otherCostMatches || ! $sellingPriceMatches || ! $marginMatches)) {
+            if ($isInbound && (! $discountMatches || ! $taxMatches || ! $purchaseCostMatches || ! $otherCostMatches || ! $sellingPriceMatches || ! $marginMatches || ! $unitPricesMatch)) {
                 return $this->resolveInboundBatchByIdentity(
                     $payload,
                     $obat,
@@ -940,7 +1009,7 @@ class StockService
         $purchaseCost = max(0, round((float) ($payload['harga_beli'] ?? 0), 2));
         $otherCost = max(0, round((float) ($payload['biaya_lain'] ?? 0), 2));
         $sellingPrice = $this->optionalPrice($payload['harga_jual'] ?? null);
-        $batch = StokBatchModel::where('obat_id', $obat->id)
+        $query = StokBatchModel::where('obat_id', $obat->id)
             ->where('branch_id', $branchId)
             ->where('no_batch', $batchNumber)
             ->when(
@@ -957,8 +1026,11 @@ class StockService
                 ->where(fn ($prices) => $prices->where('harga_jual', $sellingPrice)->orWhere('qty', '<=', 0)))
             ->when($matchCost && array_key_exists('margin_id', $payload), fn ($query) => $query
                 ->where(fn ($margins) => $margins->where('margin_id', $payload['margin_id'])->orWhere('qty', '<=', 0)))
-            ->lockForUpdate()
-            ->first();
+            ->lockForUpdate();
+
+        $batch = array_key_exists('harga_jual_satuan', $payload)
+            ? $query->get()->first(fn ($candidate) => ($candidate->harga_jual_satuan ?? []) == ($payload['harga_jual_satuan'] ?? []))
+            : $query->first();
 
         if ($batch) {
             return $batch;
@@ -973,6 +1045,7 @@ class StockService
             'harga_beli' => $purchaseCost,
             'biaya_lain' => $otherCost,
             'harga_jual' => 0,
+            'harga_jual_satuan' => $payload['harga_jual_satuan'] ?? null,
             'diskon' => $diskon,
             'ppn' => $ppn,
             'last_movement_at' => $tanggalMutasi,

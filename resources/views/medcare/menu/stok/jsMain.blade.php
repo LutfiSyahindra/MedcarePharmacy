@@ -73,7 +73,8 @@
             return new Intl.NumberFormat('id-ID', {
                 style: 'currency',
                 currency: 'IDR',
-                minimumFractionDigits: 0
+                minimumFractionDigits: Number.isInteger(Number(value)) ? 0 : 2,
+                maximumFractionDigits: 2
             }).format(Number(value) || 0);
         }
 
@@ -248,7 +249,7 @@
             $('#stockLowCount').text(formatNumber(lowCount));
             $('#stockExpiredCount').text(formatNumber(edRiskCount));
             $('#stockValueTotal').text(formatCurrency(summary.nilai_stok));
-            $('#stockSellingValueTotal').text(formatCurrency(summary.nilai_stok_jual));
+            $('#stockSellingValueTotal').html(sellingValuesCell(summary.selling_values, summary.nilai_stok_jual, 'eceran', true));
             $('#stockEmptyInsight').text(formatNumber(emptyCount));
             $('#stockLowInsight').text(formatNumber(lowCount));
             $('#stockEdInsight').text(formatNumber(edRiskCount));
@@ -269,7 +270,7 @@
             $('#batchTotalQty').text(formatNumber(summary.total_stok));
             $('#batchPurchaseValue').text(formatCurrency(summary.nilai_stok));
             $('#batchOtherCostValue').text(formatCurrency(summary.total_biaya_lain));
-            $('#batchSellingValue').text(formatCurrency(summary.nilai_stok_jual));
+            $('#batchSellingValue').html(sellingValuesCell(summary.selling_values, summary.nilai_stok_jual, 'eceran', true));
             $('#batchRiskCount').text(formatNumber(riskCount));
         }
 
@@ -298,7 +299,39 @@
         }
 
         function otherCostAddition(value) {
-            return `<small class="d-block text-muted">+${formatCurrency(value)}</small>`;
+            return Number(value) > 0
+                ? `<small class="d-block text-muted">Termasuk biaya lain ${formatCurrency(value)}</small>`
+                : '';
+        }
+
+        function unitAmountCell(label, amount, detail = '', isPackage = false) {
+            return `<span class="stock-unit-line${isPackage ? ' is-package' : ''}"${detail ? ` title="${escapeHtml(detail)}"` : ''}><strong>${escapeHtml(label)}: ${formatCurrency(amount)}</strong></span>`;
+        }
+
+        function sellingUnitPrices(row) {
+            const units = row.selling_units?.length ? row.selling_units : [{
+                nama: row.satuan || 'satuan stok', is_stock: true, harga_jual: row.harga_jual
+            }];
+            return `<span class="stock-unit-values">${units.map(unit => unitAmountCell(
+                unit.nama, unit.harga_jual,
+                unit.is_stock ? 'Eceran' : `1 ${unit.nama} = ${formatNumber(unit.konversi)} ${row.satuan}`,
+                !unit.is_stock
+            )).join('')}</span>`;
+        }
+
+        function sellingValuesCell(values, fallback = 0, stockUnit = 'satuan stok', inline = false) {
+            if (!Array.isArray(values) || values.length === 0) {
+                return unitAmountCell(stockUnit, fallback);
+            }
+            return `<span class="stock-unit-values${inline ? ' is-inline' : ''}">${values.map(value => {
+                const hasQuantity = value.qty_satuan !== null && value.qty_satuan !== undefined;
+                const label = value.is_stock && value.nama === 'Eceran / satuan stok'
+                    ? 'Eceran' : value.nama;
+                const detail = hasQuantity
+                    ? `${value.is_stock ? '' : 'Setara '}${formatNumber(value.qty_satuan)} ${value.nama}`
+                    : !value.is_stock ? `${formatNumber(value.jumlah_barang)} barang yang memiliki satuan ${value.nama}` : '';
+                return unitAmountCell(label, value.nilai_jual, detail, !value.is_stock);
+            }).join('')}</span>`;
         }
 
         let StockTable = $('#tableStock').DataTable({
@@ -353,7 +386,9 @@
                 },
                 {
                     data: 'nilai_stok_jual',
-                    render: data => `<span class="stock-money"><i class="mdi mdi-cash-plus"></i>${formatCurrency(data)}</span>`
+                    render: (data, type, row) => type === 'display'
+                        ? sellingValuesCell(row.selling_values, data, row.satuan)
+                        : data
                 },
                 {
                     data: 'stok_minimum',
@@ -468,10 +503,9 @@
                 {
                     data: 'harga_jual_sesudah_diskon',
                     name: 'harga_jual',
-                    render: (data, type, row) => `
-                        <span class="stock-money"><i class="mdi mdi-cash-plus"></i>${formatCurrency(data)}</span>
-                        ${otherCostAddition(row.biaya_lain)}
-                    `
+                    render: (data, type, row) => type === 'display'
+                        ? `${sellingUnitPrices(row)}${otherCostAddition(row.biaya_lain)}`
+                        : data
                 },
                 {
                     data: 'nilai_stok',
@@ -479,10 +513,9 @@
                 },
                 {
                     data: 'nilai_stok_jual',
-                    render: (data, type, row) => `
-                        <span class="stock-money"><i class="mdi mdi-cash-plus"></i>${formatCurrency(data)}</span>
-                        ${otherCostAddition(row.nilai_biaya_lain)}
-                    `
+                    render: (data, type, row) => type === 'display'
+                        ? sellingValuesCell(row.selling_values, data, row.satuan)
+                        : data
                 },
                 {
                     data: null,
@@ -695,6 +728,10 @@
             }
 
             const hargaSekarang = Number(row.harga_jual) || 0;
+            const sellingUnits = row.selling_units?.length ? row.selling_units : [{
+                satuan_id: '', nama: row.satuan || 'satuan stok', konversi: 1, is_stock: true, harga_jual: hargaSekarang
+            }];
+            const stockUnit = sellingUnits.find(unit => unit.is_stock) || sellingUnits[0];
             const hargaMargin = Number(row.harga_jual_margin) || 0;
             const faktorMargin = Number(row.margin_faktor_jual) || 1;
             const ppnMargin = Number(row.margin_ppn) || 0;
@@ -714,15 +751,21 @@
                     <div class="text-start">
                         <label class="form-label fw-bold">Batch</label>
                         <div class="mb-3 small text-muted">${escapeHtml(row.nama_obat)} - ${escapeHtml(row.no_batch)}</div>
+                        <label for="swalSatuanHarga" class="form-label fw-bold">Satuan Harga</label>
+                        <select id="swalSatuanHarga" class="form-select mb-2">
+                            ${sellingUnits.map(unit => `<option value="${escapeHtml(unit.satuan_id)}" ${unit.is_stock ? 'selected' : ''}>${escapeHtml(unit.nama)}${unit.is_stock ? ' (eceran / satuan stok)' : ` (isi ${formatNumber(unit.konversi)} ${escapeHtml(row.satuan)})`}</option>`).join('')}
+                        </select>
+                        <div class="form-text mb-3">Harga akhir per satuan, sudah termasuk biaya lain. Harga satuan lain tetap saat harga ini diubah.</div>
+                        <div class="small mb-3">${sellingUnits.map(unit => `${escapeHtml(unit.nama)}: <strong>${formatCurrency(unit.harga_jual)}</strong>`).join(' &middot; ')}</div>
                         <label for="swalMetodeHarga" class="form-label fw-bold">Metode Harga</label>
                         <select id="swalMetodeHarga" class="form-select mb-2">
                             <option value="manual">Input manual</option>
                             <option value="margin">Sesuai dengan margin</option>
                         </select>
-                        <div class="form-text ${marginInfoClass} mb-3">${escapeHtml(marginInfoText)}</div>
+                        <div id="swalMarginHargaInfo" class="form-text ${marginInfoClass} mb-3">${escapeHtml(marginInfoText)}</div>
                         <label for="swalHargaJualBaru" class="form-label fw-bold">Harga Jual Baru</label>
-                        <input type="number" id="swalHargaJualBaru" class="form-control" min="0" step="0.01" value="${hargaSekarang}">
-                        <div class="form-text mb-3">Harga sekarang: ${formatCurrency(row.harga_jual)}</div>
+                        <input type="number" id="swalHargaJualBaru" class="form-control" min="0" max="999999999999.99" step="0.01" value="${stockUnit.harga_jual}">
+                        <div id="swalHargaSekarang" class="form-text mb-3">Harga sekarang: ${formatCurrency(stockUnit.harga_jual)}</div>
                         <label for="swalAlasanHarga" class="form-label fw-bold">Alasan</label>
                         <textarea id="swalAlasanHarga" class="form-control" rows="3" maxlength="1000" placeholder="Contoh: penyesuaian margin, perubahan HET, atau koreksi harga"></textarea>
                     </div>
@@ -733,8 +776,10 @@
                 focusConfirm: false,
                 didOpen: () => {
                     const methodSelect = document.getElementById('swalMetodeHarga');
+                    const unitSelect = document.getElementById('swalSatuanHarga');
                     const priceInput = document.getElementById('swalHargaJualBaru');
-                    let manualHargaValue = String(hargaSekarang);
+                    const manualPrices = new Map(sellingUnits.map(unit => [String(unit.satuan_id), String(unit.harga_jual)]));
+                    const selectedUnit = () => sellingUnits.find(unit => String(unit.satuan_id) === unitSelect.value) || stockUnit;
 
                     const syncHargaMethod = () => {
                         const useMargin = methodSelect?.value === 'margin';
@@ -742,35 +787,40 @@
                         if (!priceInput) {
                             return;
                         }
+                        const unit = selectedUnit();
+                        document.getElementById('swalHargaSekarang').textContent = `Harga sekarang per ${unit.nama}: ${formatCurrency(unit.harga_jual)}`;
+                        document.getElementById('swalMarginHargaInfo').textContent = `${marginInfoText} per ${row.satuan}. Harga margin per ${unit.nama}: ${formatCurrency(hargaMargin * Number(unit.konversi))}`;
 
                         if (useMargin) {
-                            priceInput.value = hargaMargin;
+                            priceInput.value = Math.round(hargaMargin * Number(unit.konversi) * 100) / 100;
                             priceInput.readOnly = true;
                             priceInput.classList.add('bg-light');
                             return;
                         }
 
-                        priceInput.value = manualHargaValue;
+                        priceInput.value = manualPrices.get(String(unit.satuan_id));
                         priceInput.readOnly = false;
                         priceInput.classList.remove('bg-light');
                     };
 
                     priceInput?.addEventListener('input', function() {
                         if (methodSelect?.value !== 'margin') {
-                            manualHargaValue = this.value;
+                            manualPrices.set(String(selectedUnit().satuan_id), this.value);
                         }
                     });
                     methodSelect?.addEventListener('change', syncHargaMethod);
+                    unitSelect?.addEventListener('change', syncHargaMethod);
                     syncHargaMethod();
                     priceInput?.focus();
                 },
                 preConfirm: () => {
                     const metodeHarga = document.getElementById('swalMetodeHarga')?.value || 'manual';
+                    const satuanId = document.getElementById('swalSatuanHarga')?.value;
                     const harga = Number(document.getElementById('swalHargaJualBaru')?.value);
                     const alasan = document.getElementById('swalAlasanHarga')?.value?.trim() || '';
 
-                    if (metodeHarga === 'manual' && (Number.isNaN(harga) || harga < 0)) {
-                        Swal.showValidationMessage('Harga jual baru wajib angka minimal 0.');
+                    if (metodeHarga === 'manual' && (!Number.isFinite(harga) || harga < 0 || harga > 999999999999.99)) {
+                        Swal.showValidationMessage('Harga jual baru wajib angka antara 0 dan 999999999999,99.');
                         return false;
                     }
 
@@ -782,10 +832,12 @@
                     return metodeHarga === 'margin'
                         ? {
                             metode_harga: 'margin',
+                            satuan_id: satuanId,
                             alasan
                         }
                         : {
                             metode_harga: 'manual',
+                            satuan_id: satuanId,
                             harga_jual_baru: harga,
                             alasan
                         };
@@ -810,6 +862,7 @@
                             showConfirmButton: false
                         });
                         BatchTable.ajax.reload(null, false);
+                        StockTable.ajax.reload(null, false);
                         RiwayatHargaTable.ajax.reload(null, false);
                     },
                     error: function(xhr) {

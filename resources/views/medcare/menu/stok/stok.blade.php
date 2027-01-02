@@ -194,9 +194,12 @@
                         <i class="mdi mdi-cash-multiple"></i>
                         Nilai beli (HPP): <strong id="stockValueTotal">Rp 0</strong>
                     </span>
-                    <span class="stock-batch-filter-note">
+                </div>
+                <div class="stock-section-values">
+                    <span class="stock-batch-filter-note stock-selling-values-note">
                         <i class="mdi mdi-cash-plus"></i>
-                        Nilai jual: <strong id="stockSellingValueTotal">Rp 0</strong>
+                        <span class="stock-summary-label">Nilai jual:</span>
+                        <span id="stockSellingValueTotal" class="stock-summary-values" aria-live="polite">Rp 0</span>
                     </span>
                 </div>
             </div>
@@ -253,10 +256,6 @@
                         Biaya lain-lain: <strong id="batchOtherCostValue">Rp 0</strong>
                     </span>
                     <span class="stock-batch-filter-note">
-                        <i class="mdi mdi-cash-plus"></i>
-                        Nilai jual: <strong id="batchSellingValue">Rp 0</strong>
-                    </span>
-                    <span class="stock-batch-filter-note">
                         <i class="mdi mdi-calendar-alert"></i>
                         ED Risk: <strong id="batchRiskCount">0</strong>
                     </span>
@@ -270,6 +269,13 @@
                         <i class="mdi mdi-filter-remove-outline"></i>
                         Reset
                     </button>
+                </div>
+                <div class="stock-section-values">
+                    <span class="stock-batch-filter-note stock-selling-values-note">
+                        <i class="mdi mdi-cash-plus"></i>
+                        <span class="stock-summary-label">Nilai jual:</span>
+                        <span id="batchSellingValue" class="stock-summary-values" aria-live="polite">Rp 0</span>
+                    </span>
                 </div>
             </div>
             <div class="table-responsive stock-table-wrap">

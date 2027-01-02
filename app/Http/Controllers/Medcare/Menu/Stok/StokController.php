@@ -7,6 +7,7 @@ use App\Models\MasterObatModel;
 use App\Models\Menu\Stok\KartuStokModel;
 use App\Models\Menu\Stok\RiwayatHargaModel;
 use App\Models\Menu\Stok\StokBatchModel;
+use App\Services\Menu\Stok\StockSellingValueService;
 use App\Services\Menu\Stok\StockService;
 use App\Support\BranchAccess;
 use Illuminate\Http\Request;
@@ -24,7 +25,10 @@ class StokController extends Controller
 
     private array $batchDiscountPreviews = [];
 
-    public function __construct(private readonly StockService $stockService) {}
+    public function __construct(
+        private readonly StockService $stockService,
+        private readonly StockSellingValueService $sellingValueService
+    ) {}
 
     public function stok(Request $request)
     {
@@ -141,6 +145,9 @@ class StokController extends Controller
         }
 
         $filteredSummary = $alertStatus === '' ? $searchSummary : $this->stockQuerySummary($rows);
+        $sellingValues = $this->sellingValueService->summarize(StokBatchModel::query()
+            ->whereIn('branch_id', $branchIds)->where('qty', '>', 0)
+            ->whereIn('obat_id', (clone $rows)->reorder()->select('stock_rows.id')));
 
         $summary = [
             'total_item' => (int) ($filteredSummary->total_item ?? 0),
@@ -149,6 +156,7 @@ class StokController extends Controller
             'total_stok' => (float) ($filteredSummary->total_stok ?? 0),
             'nilai_stok' => (float) ($filteredSummary->nilai_stok ?? 0),
             'nilai_stok_jual' => (float) ($filteredSummary->nilai_stok_jual ?? 0),
+            'selling_values' => $sellingValues['summary'],
             'stok_menipis' => (int) ($filteredSummary->stok_menipis ?? 0),
             'expired' => (int) ($filteredSummary->expired ?? 0),
             'akan_expired' => (int) ($filteredSummary->akan_expired ?? 0),
@@ -165,6 +173,7 @@ class StokController extends Controller
             ->editColumn('harga_beli_terakhir', fn ($row) => (float) ($row->harga_beli_terakhir ?? 0))
             ->editColumn('nilai_stok', fn ($row) => (float) ($row->nilai_stok ?? 0))
             ->editColumn('nilai_stok_jual', fn ($row) => (float) ($row->nilai_stok_jual ?? 0))
+            ->addColumn('selling_values', fn ($row) => $sellingValues['by_medicine'][$row->id] ?? [])
             ->addColumn('actions', function ($row) {
                 $batchButton = '<button type="button" class="btn btn-sm btn-info" onclick="filterBatchObat('.$row->id.')"><i class="mdi mdi-package-variant-closed"></i></button>';
                 $cardButton = '<a class="btn btn-sm btn-primary" href="'.route('kartuStok.kartuStok', ['obat_id' => $row->id]).'"><i class="mdi mdi-card-bulleted-outline"></i></a>';
@@ -182,7 +191,7 @@ class StokController extends Controller
         $warningDays = $this->warningDays($request);
         $today = Carbon::today();
         $warningDate = Carbon::today()->addDays($warningDays);
-        $query = StokBatchModel::with(['obat.satuan', 'obat.golongan', 'obat.mainGolongan', 'obat.subGolongan', 'latestPostedReceiptDetail.penerimaanBarang'])
+        $query = StokBatchModel::with(['obat.satuan', 'obat.konversiSatuan.satuan', 'obat.golongan', 'obat.mainGolongan', 'obat.subGolongan', 'latestPostedReceiptDetail.penerimaanBarang'])
             ->where('qty', '>', 0)
             ->orderBy('expired_date')
             ->orderBy('no_batch');
@@ -195,7 +204,10 @@ class StokController extends Controller
 
         $this->applyBatchExpiryFilter($query, (string) $request->input('expiry_status'), $today, $warningDate);
 
-        $batchSummary = (clone $query)
+        $summaryQuery = clone $query;
+        $this->applyBatchSearch($summaryQuery, $request);
+        $sellingValues = $this->sellingValueService->summarize($summaryQuery);
+        $batchSummary = (clone $summaryQuery)
             ->reorder()
             ->selectRaw('COUNT(*) as total_batch')
             ->selectRaw('COALESCE(SUM(qty), 0) as total_stok')
@@ -212,6 +224,7 @@ class StokController extends Controller
             'nilai_stok' => (float) ($batchSummary->nilai_stok ?? 0),
             'total_biaya_lain' => (float) ($batchSummary->total_biaya_lain ?? 0),
             'nilai_stok_jual' => (float) ($batchSummary->nilai_stok_jual ?? 0),
+            'selling_values' => $sellingValues['summary'],
             'expired' => (int) ($batchSummary->expired ?? 0),
             'akan_expired' => (int) ($batchSummary->akan_expired ?? 0),
         ];
@@ -219,16 +232,7 @@ class StokController extends Controller
         return DataTables::eloquent($query)
             ->addIndexColumn()
             ->filter(function ($query) use ($request) {
-                $keyword = trim((string) $request->input('search.value', ''));
-
-                if ($keyword !== '') {
-                    $query->where(function ($query) use ($keyword) {
-                        $query->where('no_batch', 'like', '%'.$keyword.'%')
-                            ->orWhereHas('obat', fn ($obat) => $obat
-                                ->where('kode_obat', 'like', '%'.$keyword.'%')
-                                ->orWhere('nama_obat', 'like', '%'.$keyword.'%'));
-                    });
-                }
+                $this->applyBatchSearch($query, $request);
             })
             ->addColumn('kode_obat', fn (StokBatchModel $batch) => $batch->obat->kode_obat ?? '-')
             ->addColumn('nama_obat', fn (StokBatchModel $batch) => $batch->obat->nama_obat ?? '-')
@@ -239,6 +243,8 @@ class StokController extends Controller
             ->addColumn('biaya_lain', fn (StokBatchModel $batch) => (float) ($batch->biaya_lain ?? 0))
             ->addColumn('nilai_biaya_lain', fn (StokBatchModel $batch) => (float) $batch->qty * (float) ($batch->biaya_lain ?? 0))
             ->editColumn('harga_jual', fn (StokBatchModel $batch) => (float) $batch->harga_jual)
+            ->addColumn('selling_units', fn (StokBatchModel $batch) => $this->stockService->batchSellingUnits($batch))
+            ->addColumn('selling_values', fn (StokBatchModel $batch) => $this->sellingValueService->forBatch($batch))
             ->editColumn('diskon', fn (StokBatchModel $batch) => (float) ($batch->diskon ?? 0))
             ->addColumn('diskon_persen', fn (StokBatchModel $batch) => $this->batchDiscountPreview($batch)['diskon_persen'])
             ->addColumn('diskon_untuk', fn (StokBatchModel $batch) => $this->batchDiscountPreview($batch)['diskon_untuk'])
@@ -520,11 +526,13 @@ class StokController extends Controller
 
         $validated = $request->validate([
             'metode_harga' => ['required', Rule::in(['manual', 'margin'])],
+            'satuan_id' => ['nullable', 'integer', 'exists:satuans,id'],
             'harga_jual_baru' => [
                 Rule::requiredIf(fn () => $request->input('metode_harga') === 'manual'),
                 'nullable',
                 'numeric',
                 'min:0',
+                'max:999999999999.99',
             ],
             'alasan' => ['required', 'string', 'max:1000'],
         ]);
@@ -534,7 +542,8 @@ class StokController extends Controller
                 return $this->stockService->updateBatchSellingPriceFromMargin(
                     (int) $id,
                     $validated['alasan'],
-                    Auth::id()
+                    Auth::id(),
+                    isset($validated['satuan_id']) ? (int) $validated['satuan_id'] : null
                 );
             }
 
@@ -542,7 +551,8 @@ class StokController extends Controller
                 (int) $id,
                 (float) $validated['harga_jual_baru'],
                 $validated['alasan'],
-                Auth::id()
+                Auth::id(),
+                isset($validated['satuan_id']) ? (int) $validated['satuan_id'] : null
             );
         });
 
@@ -550,6 +560,7 @@ class StokController extends Controller
             'status' => 'success',
             'changed' => $result['changed'],
             'harga_jual_baru' => $result['harga_jual_baru'],
+            'satuan' => $result['satuan'],
             'message' => $result['changed']
                 ? 'Harga jual batch berhasil diperbarui.'
                 : 'Harga jual batch tidak berubah.',
@@ -574,6 +585,19 @@ class StokController extends Controller
             ->selectRaw("SUM(CASE WHEN status = 'expired' THEN 1 ELSE 0 END) as status_expired")
             ->selectRaw("SUM(CASE WHEN status = 'akan_expired' THEN 1 ELSE 0 END) as status_akan_expired")
             ->first();
+    }
+
+    private function applyBatchSearch($query, Request $request): void
+    {
+        $keyword = trim((string) $request->input('search.value', ''));
+        if ($keyword !== '') {
+            $query->where(function ($query) use ($keyword) {
+                $query->where('no_batch', 'like', '%'.$keyword.'%')
+                    ->orWhereHas('obat', fn ($obat) => $obat
+                        ->where('kode_obat', 'like', '%'.$keyword.'%')
+                        ->orWhere('nama_obat', 'like', '%'.$keyword.'%'));
+            });
+        }
     }
 
     private function applyBatchExpiryFilter($query, string $status, Carbon $today, Carbon $warningDate): void
