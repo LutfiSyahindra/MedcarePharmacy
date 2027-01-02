@@ -1821,6 +1821,53 @@
             return Math.max(0, (Number(item.subtotal_gross) || 0) - itemDiscount(item));
         }
 
+        function cartPriceHtml(item) {
+            const gross = Math.max(0, Number(item.subtotal_gross) || 0);
+            const net = itemNet(item);
+            const allocations = item.allocations || [];
+            const rates = new Set();
+            let originalTotal = 0;
+            let originalKnown = true;
+
+            allocations.forEach(allocation => {
+                const rate = allocation.diskon_untuk === 'apotek' ? 0
+                    : Math.min(100, Math.max(0, Number(allocation.diskon_persen) || 0));
+                rates.add(rate);
+                const original = allocation.subtotal_sebelum_diskon;
+                const known = original !== null && original !== undefined && Number.isFinite(Number(original));
+                if (rate > 0 && !known) originalKnown = false;
+                originalTotal += known ? Number(original) : (Number(allocation.subtotal_gross) || 0);
+            });
+
+            // Harga batch sudah termasuk diskon produk; rincian ini hanya untuk tampilan.
+            originalTotal = originalKnown ? Math.max(gross, originalTotal) : gross;
+            const savings = Math.max(0, Math.round((originalTotal - net) * 100) / 100);
+            const productDiscount = [...rates].some(rate => rate > 0);
+            const manualDiscount = itemDiscount(item);
+            const labels = [];
+            if (productDiscount) {
+                labels.push(rates.size === 1 ? `Diskon produk ${formatNumber([...rates][0])}%` : 'Diskon produk per batch');
+            }
+            if (manualDiscount > 0) {
+                const percent = Math.min(100, Math.max(0, Number(item.diskon_percent) || 0));
+                labels.push(productDiscount ? 'Diskon tambahan'
+                    : (percent > 0 && !(Number(item.diskon_nominal) > 0) ? `Diskon ${formatNumber(percent)}%` : 'Diskon item'));
+            }
+            const price = value => new Intl.NumberFormat('id-ID', {
+                style: 'currency', currency: 'IDR', minimumFractionDigits: 0, maximumFractionDigits: 2
+            }).format(value);
+
+            return `
+                <div class="pos-cart-price-stack">
+                    ${savings > 0 ? `<del class="pos-cart-original-price" aria-label="${originalKnown ? 'Total sebelum diskon' : 'Total sebelum diskon tambahan'}">${price(originalTotal)}</del>` : ''}
+                    <span class="pos-money pos-line-total">${price(net)}</span>
+                    ${labels.length ? `<small class="pos-cart-discount-summary">${escapeHtml(labels.join(' + '))}
+                        ${savings > 0 ? `<span>${originalKnown ? 'Hemat' : 'Hemat tambahan'} ${price(savings)}</span>` : ''}
+                    </small>` : ''}
+                </div>
+            `;
+        }
+
         function itemUnitOptions(item) {
             const units = Array.isArray(item.units) ? [...item.units] : [];
             const currentUnitExists = units.some(unit => Number(unit.satuan_id) === Number(item.satuan_id));
@@ -2169,7 +2216,7 @@
                         </div>
                     </td>
                     <td data-label="Total Harga">
-                        <span class="pos-money pos-line-total">${formatCurrency(itemNet(item))}</span>
+                        ${cartPriceHtml(item)}
                     </td>
                 </tr>
                 ${prescriptionItemEditor(item)}

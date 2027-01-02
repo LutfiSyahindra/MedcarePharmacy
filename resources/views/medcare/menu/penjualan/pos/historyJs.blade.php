@@ -9,6 +9,7 @@
             receipt: '{{ route("penjualan.pos.receipt", ":id") }}',
             labels: '{{ route("penjualan.pos.labels", ":id") }}',
             cancel: '{{ route("penjualan.pos.cancel", ":id") }}',
+            correctPayments: '{{ route("penjualan.pos.payments.correct", ":id") }}',
             salesReturn: '{{ route("returPenjualan.index") }}'
         };
         const statusLabels = {
@@ -27,6 +28,8 @@
         let detailRequest = null;
         let selectedTransaction = null;
         let drawerTrigger = null;
+        let paymentCorrectionPending = false;
+        const paymentMethods = @json($paymentMethods);
 
         @include("medcare.menu.penjualan.pos.partials.printerScript")
 
@@ -650,6 +653,140 @@
             `;
         }
 
+        function correctionCurrency(value) {
+            return new Intl.NumberFormat('id-ID', {
+                style: 'currency', currency: 'IDR', maximumFractionDigits: 2
+            }).format(Number(value) || 0);
+        }
+
+        function paymentCorrectionForm(transaction) {
+            if (!transaction.can_correct_payments) return '';
+
+            const rows = transaction.payments.filter(payment => payment.can_correct).map(payment => `
+                <div class="history-correction-payment">
+                    <label for="correctPayment${Number(payment.id)}">
+                        <strong>${correctionCurrency(payment.amount)}</strong>
+                        <small>Metode tercatat: ${escapeHtml(payment.metode_label || payment.metode)}</small>
+                    </label>
+                    <select id="correctPayment${Number(payment.id)}" class="form-select" name="payment_method"
+                        data-payment-id="${Number(payment.id)}" data-expected-method="${escapeHtml(payment.metode)}">
+                        ${Object.entries(paymentMethods).map(([method, label]) => `
+                            <option value="${escapeHtml(method)}" ${method === payment.metode ? 'selected' : ''}>${escapeHtml(label)}</option>
+                        `).join('')}
+                    </select>
+                </div>
+            `).join('');
+
+            return `
+                <form id="paymentCorrectionForm" class="history-correction-form" data-transaction-id="${Number(transaction.id)}" hidden>
+                    <p>Perubahan metode akan menghitung ulang kas seharusnya dan selisih pada shift
+                        <strong>${escapeHtml(transaction.cashier_shift?.shift_number || '-')}</strong>, termasuk shift yang sudah ditutup.
+                        Nominal pembayaran dan kas aktual mengikuti catatan semula.</p>
+                    ${rows}
+                    <label for="paymentCorrectionReason" class="form-label">Alasan koreksi <span class="text-danger">*</span></label>
+                    <textarea id="paymentCorrectionReason" class="form-control" rows="3" maxlength="1000" required
+                        placeholder="Contoh: pelanggan membayar tunai, tetapi terpilih Instansi."></textarea>
+                    <div id="paymentCorrectionError" class="alert alert-danger mt-3 mb-0" role="alert" hidden></div>
+                    <div class="history-correction-actions">
+                        <button type="button" class="btn btn-outline-secondary" data-cancel-payment-correction>Batal</button>
+                        <button type="submit" class="btn btn-primary"><i class="mdi mdi-content-save-outline"></i>Simpan koreksi</button>
+                    </div>
+                </form>
+            `;
+        }
+
+        function paymentCorrectionHistory(transaction) {
+            const corrections = transaction.payment_corrections || [];
+            if (!corrections.length) return '';
+
+            return `
+                <section class="history-detail-card">
+                    <div class="history-detail-card-heading">
+                        <strong><i class="mdi mdi-history"></i>Riwayat Koreksi Pembayaran</strong>
+                        <span>${formatNumber(corrections.length)} koreksi</span>
+                    </div>
+                    ${corrections.map(correction => `
+                        <article class="history-correction-log">
+                            <div><strong>${escapeHtml(correction.corrected_by)}</strong><small>${escapeHtml(correction.corrected_at)}</small></div>
+                            <ul>${correction.changes.map(change => `
+                                <li>${escapeHtml(paymentMethods[change.from_method] || change.from_method)}
+                                    &rarr; <strong>${escapeHtml(paymentMethods[change.to_method] || change.to_method)}</strong>
+                                    <span>${correctionCurrency(change.amount)}</span></li>
+                            `).join('')}</ul>
+                            <p>${escapeHtml(correction.reason)}</p>
+                            <small>Kas seharusnya: ${correctionCurrency(correction.shift_before.expected_cash)}
+                                &rarr; ${correctionCurrency(correction.shift_after.expected_cash)}</small>
+                        </article>
+                    `).join('')}
+                </section>
+            `;
+        }
+
+        $(document).on('click', '[data-edit-payments]', function() {
+            if (paymentCorrectionPending) return;
+            $('#paymentCorrectionForm').prop('hidden', false);
+            $(this).prop('hidden', true);
+            $('#paymentCorrectionForm select').first().trigger('focus');
+        });
+
+        $(document).on('click', '[data-cancel-payment-correction]', function() {
+            if (paymentCorrectionPending) return;
+            const form = document.getElementById('paymentCorrectionForm');
+            form?.reset();
+            $('#paymentCorrectionForm, #paymentCorrectionError').prop('hidden', true);
+            $('[data-edit-payments]').prop('hidden', false).trigger('focus');
+        });
+
+        $(document).on('submit', '#paymentCorrectionForm', function(event) {
+            event.preventDefault();
+            if (paymentCorrectionPending) return;
+
+            const form = $(this);
+            const id = Number(form.data('transaction-id'));
+            const reason = $('#paymentCorrectionReason').val().trim();
+            const payments = form.find('[data-payment-id]').toArray().map(select => ({
+                id: Number(select.dataset.paymentId),
+                expected_metode: select.dataset.expectedMethod,
+                metode: select.value
+            })).filter(payment => payment.metode !== payment.expected_metode);
+            const errorBox = form.find('#paymentCorrectionError');
+            errorBox.prop('hidden', true).text('');
+
+            if (!reason || !payments.length) {
+                errorBox.text(!reason ? 'Alasan koreksi wajib diisi.' : 'Pilih metode pembayaran yang berbeda.').prop('hidden', false);
+                return;
+            }
+
+            paymentCorrectionPending = true;
+            form.find('button, select, textarea').prop('disabled', true);
+            const saveButton = form.find('[type="submit"]');
+            saveButton.text('Menyimpan koreksi...');
+
+            $.ajax({
+                url: urls.correctPayments.replace(':id', id),
+                type: 'PUT',
+                data: { reason, payments }
+            }).done(function(response) {
+                if (Number(selectedTransaction?.id) === id) {
+                    selectedTransaction = response.transaction;
+                    renderTransactionDetail(response.transaction);
+                    $('[data-edit-payments]').trigger('focus');
+                }
+                HistoryTable.ajax.reload(null, false);
+                Swal.fire({
+                    icon: 'success', title: response.message, toast: true, position: 'top-end',
+                    timer: 3500, showConfirmButton: false
+                });
+            }).fail(function(xhr) {
+                const errors = xhr.responseJSON?.errors || {};
+                errorBox.text(Object.values(errors)[0]?.[0] || xhr.responseJSON?.message || 'Koreksi pembayaran gagal disimpan.').prop('hidden', false);
+            }).always(function() {
+                paymentCorrectionPending = false;
+                form.find('button, select, textarea').prop('disabled', false);
+                saveButton.html('<i class="mdi mdi-content-save-outline"></i>Simpan koreksi');
+            });
+        });
+
         function renderTransactionDetail(transaction) {
             const transactionDate = parseTransactionDate(transaction.tanggal_transaksi);
             const details = transaction.details || [];
@@ -695,6 +832,7 @@
                     <span>
                         <b>${escapeHtml(payment.metode_label || payment.metode)}</b>
                         <small>${escapeHtml(payment.reference_no || payment.paid_at || 'Tanpa referensi')}</small>
+                        ${payment.is_finance_settlement ? '<small>Pelunasan melalui Keuangan</small>' : ''}
                     </span>
                     <strong>${formatCurrency(payment.amount)}</strong>
                 </div>
@@ -785,7 +923,24 @@
                                 ${Number(transaction.kembalian) > 0 ? `<div class="history-financial-row"><span>Kembalian</span><strong>${formatCurrency(transaction.kembalian)}</strong></div>` : ''}
                             </div>
                         </div>
+                        ${transaction.can_correct_payments ? `
+                            <div class="history-correction-toolbar">
+                                <button type="button" class="btn btn-outline-primary btn-sm" data-edit-payments>
+                                    <i class="mdi mdi-pencil-outline"></i>Koreksi pembayaran
+                                </button>
+                            </div>
+                            ${paymentCorrectionForm(transaction)}
+                        ` : (transaction.status === 'completed' ? `<p class="history-correction-notice">${escapeHtml(transaction.payment_correction_unavailable_reason)}</p>` : '')}
+                        ${transaction.cashier_shift ? `
+                            <div class="history-correction-shift">
+                                <strong>${escapeHtml(transaction.cashier_shift.shift_number)}</strong>
+                                <span>Kas seharusnya <b>${correctionCurrency(transaction.cashier_shift.expected_cash)}</b></span>
+                                ${transaction.cashier_shift.actual_cash !== null ? `<span>Kas aktual <b>${correctionCurrency(transaction.cashier_shift.actual_cash)}</b></span>` : ''}
+                                ${transaction.cashier_shift.cash_difference !== null ? `<span>Selisih kas <b>${correctionCurrency(transaction.cashier_shift.cash_difference)}</b></span>` : ''}
+                            </div>
+                        ` : ''}
                     </section>
+                    ${paymentCorrectionHistory(transaction)}
                     ${noteCard}
                     ${cancellationCard}
                 </div>

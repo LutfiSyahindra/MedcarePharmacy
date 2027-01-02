@@ -60,6 +60,11 @@ class PenjualanTransactionModel extends Model
         return $this->hasMany(PenjualanPaymentModel::class, 'penjualan_transaction_id');
     }
 
+    public function paymentCorrections()
+    {
+        return $this->hasMany(PenjualanPaymentCorrectionModel::class, 'penjualan_transaction_id')->latest('id');
+    }
+
     public function salesReturns()
     {
         return $this->hasMany(ReturPenjualanModel::class, 'penjualan_transaction_id');

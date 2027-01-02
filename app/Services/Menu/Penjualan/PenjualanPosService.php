@@ -212,8 +212,7 @@ class PenjualanPosService
         float $qtyJual = 1,
         ?int $requestedBranchId = null,
         ?float $selectedSellingPrice = null
-    ): array
-    {
+    ): array {
         $branchId = $this->resolveBranchId($requestedBranchId);
         $this->assertCashierAvailable($branchId);
         $obat = $this->loadProduct($obatId);
@@ -850,8 +849,7 @@ class PenjualanPosService
         bool $lock,
         bool $throwIfInsufficient,
         ?float $selectedSellingPrice = null
-    ): array
-    {
+    ): array {
         if ($qtyStock <= 0) {
             throw ValidationException::withMessages([
                 'qty' => 'Qty jual harus lebih dari 0.',
@@ -874,6 +872,9 @@ class PenjualanPosService
                 continue;
             }
 
+            $discountPreview = $this->stockService->batchSellingPriceDiscountPreview($batch);
+            $originalPrice = $discountPreview['harga_jual_sebelum_diskon'];
+
             $allocations[] = [
                 'stok_batch_id' => $batch->id,
                 'no_batch' => $batch->no_batch,
@@ -882,6 +883,8 @@ class PenjualanPosService
                 'harga_beli' => (float) $batch->harga_beli,
                 'harga_jual' => (float) $batch->harga_jual,
                 'subtotal_gross' => round($take * (float) $batch->harga_jual, 2),
+                ...$discountPreview,
+                'subtotal_sebelum_diskon' => $originalPrice !== null ? round($take * $originalPrice, 2) : null,
             ];
 
             $remaining -= $take;
@@ -906,7 +909,8 @@ class PenjualanPosService
 
     private function fefoBatchQuery(int $branchId, int $obatId, bool $lock, ?float $selectedSellingPrice = null)
     {
-        $query = StokBatchModel::where('branch_id', $branchId)
+        $query = StokBatchModel::with('latestPostedReceiptDetail.penerimaanBarang')
+            ->where('branch_id', $branchId)
             ->where('obat_id', $obatId)
             ->where('qty', '>', 0)
             ->where(fn ($query) => $query->whereNull('expired_date')->orWhereDate('expired_date', '>=', today()))
@@ -949,6 +953,10 @@ class PenjualanPosService
                 'qty_stok' => (float) $allocation['qty_stok'],
                 'harga_jual' => (float) $allocation['harga_jual'],
                 'subtotal_gross' => (float) $allocation['subtotal_gross'],
+                'diskon_persen' => (float) $allocation['diskon_persen'],
+                'diskon_untuk' => $allocation['diskon_untuk'],
+                'harga_jual_sebelum_diskon' => $allocation['harga_jual_sebelum_diskon'],
+                'subtotal_sebelum_diskon' => $allocation['subtotal_sebelum_diskon'],
             ])
             ->values()
             ->all();

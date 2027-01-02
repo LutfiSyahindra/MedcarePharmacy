@@ -427,6 +427,9 @@ Route::middleware('auth')->group(function () {
         Route::get('/pos/{id}/receipt', [PenjualanPosController::class, 'receipt'])->name('penjualan.pos.receipt');
         Route::get('/pos/{id}/labels', [PenjualanPosController::class, 'labels'])->name('penjualan.pos.labels');
         Route::put('/pos/{id}/cancel', [PenjualanPosController::class, 'cancel'])->name('penjualan.pos.cancel');
+        Route::put('/pos/{id}/payments', [PenjualanPosController::class, 'correctPayments'])
+            ->whereNumber('id')
+            ->name('penjualan.pos.payments.correct');
     });
 
     Route::prefix('medcare/menu/keuangan')->group(function () {

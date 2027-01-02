@@ -24,7 +24,7 @@
                 <div>
                     <span class="history-eyebrow">Pusat aktivitas kasir</span>
                     <h1>Riwayat Transaksi</h1>
-                    <p>Telusuri transaksi, pantau pembayaran, lanjutkan draft, dan buka rincian tanpa meninggalkan halaman.</p>
+                    <p>Telusuri transaksi, koreksi metode pembayaran, lanjutkan draft, dan buka rincian tanpa meninggalkan halaman.</p>
                 </div>
             </div>
             <div class="history-hero-actions">

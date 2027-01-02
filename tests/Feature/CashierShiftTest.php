@@ -236,6 +236,63 @@ class CashierShiftTest extends TestCase
         $this->assertSame('closed', CashierShiftModel::first()->status);
     }
 
+    public function test_change_is_deducted_only_from_the_same_transactions_cash_payments(): void
+    {
+        $shiftId = $this->actingAs($this->user)->postJson(route('penjualan.pos.shifts.open'), [
+            'branch_id' => $this->branch->id,
+            'opening_amount' => 100000,
+        ])->assertOk()->json('shift.id');
+
+        $sales = [
+            ['completed', 100000, 50000, [['tunai', 70000], ['tunai', 80000]]],
+            ['completed', 20000, 80000, [['instansi', 100000]]],
+            ['completed', 10000, 90000, [['transfer', 100000]]],
+            ['completed', 100000, 10000, [['tunai', 30000], ['transfer', 80000]]],
+            ['cancelled', 45000, 5000, [['tunai', 50000]]],
+            ['draft', 500000, 0, [['tunai', 500000]]],
+            ['completed', 20000, 80000, [['tunai', 5000], ['transfer', 95000]]],
+        ];
+
+        foreach ($sales as $index => [$status, $total, $change, $payments]) {
+            $transaction = PenjualanTransactionModel::create([
+                'branch_id' => $this->branch->id,
+                'cashier_shift_id' => $shiftId,
+                'nomor_transaksi' => 'POS-CHANGE-'.$index,
+                'tanggal_transaksi' => now(),
+                'status' => $status,
+                'grand_total' => $total,
+                'total_bayar' => $total + $change,
+                'kembalian' => $change,
+            ]);
+
+            foreach ($payments as [$method, $amount]) {
+                PenjualanPaymentModel::create([
+                    'penjualan_transaction_id' => $transaction->id,
+                    'metode' => $method,
+                    'amount' => $amount,
+                ]);
+            }
+        }
+
+        $this->postJson(route('penjualan.pos.shifts.movement'), [
+            'branch_id' => $this->branch->id,
+            'type' => 'cash_out',
+            'amount' => 45000,
+            'description' => 'Pengembalian pembatalan POS-CHANGE-4',
+        ])->assertOk()
+            ->assertJsonPath('shift.cash_sales', 165000)
+            ->assertJsonPath('shift.expected_cash', 220000)
+            ->assertJsonPath('shift.transaction_count', 5);
+
+        $this->postJson(route('penjualan.pos.shifts.close'), [
+            'branch_id' => $this->branch->id,
+            'actual_cash' => 220000,
+        ])->assertOk()
+            ->assertJsonPath('shift.cash_sales', 165000)
+            ->assertJsonPath('shift.expected_cash', 220000)
+            ->assertJsonPath('shift.cash_difference', 0);
+    }
+
     private function operationalHours(array $overrides = []): array
     {
         $hours = collect(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])

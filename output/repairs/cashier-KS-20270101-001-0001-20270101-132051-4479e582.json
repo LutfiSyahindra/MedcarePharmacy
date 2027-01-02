@@ -1,0 +1,222 @@
+{
+    "purpose": "User-requested correction of PJ-20270101-APMP-0002 from instansi to tunai and reconciliation of KS-20270101-001-0001.",
+    "prepared_at_utc": "2027-01-01T13:20:51+00:00",
+    "database": "db_medcarePharmacy",
+    "before": {
+        "shift": {
+            "id": 11,
+            "branch_id": 1,
+            "user_id": 7,
+            "shift_number": "KS-20270101-001-0001",
+            "status": "closed",
+            "opening_amount": "500000.00",
+            "cash_sales": "20908.64",
+            "cash_in_total": "0.00",
+            "cash_out_total": "0.00",
+            "expected_cash": "520908.64",
+            "actual_cash": "621000.00",
+            "cash_difference": "100091.36",
+            "opening_notes": null,
+            "closing_notes": null,
+            "opened_at": "2027-01-01 00:12:15",
+            "closed_at": "2027-01-01 08:28:18",
+            "created_at": "2027-01-01 00:12:15",
+            "updated_at": "2027-01-01 08:28:18"
+        },
+        "sales": [
+            {
+                "id": 50,
+                "nomor_transaksi": "PJ-20270101-APMP-0001",
+                "cashier_shift_id": 11,
+                "status": "completed",
+                "jenis_transaksi": "penjualan_bebas",
+                "grand_total": "9069.92",
+                "total_bayar": "10000.00",
+                "kembalian": "930.08",
+                "sisa_tagihan": "0.00",
+                "payment_status": "paid"
+            },
+            {
+                "id": 51,
+                "nomor_transaksi": "PJ-20270101-APMP-0002",
+                "cashier_shift_id": 11,
+                "status": "completed",
+                "jenis_transaksi": "penjualan_bebas",
+                "grand_total": "51723.23",
+                "total_bayar": "100000.00",
+                "kembalian": "48276.77",
+                "sisa_tagihan": "0.00",
+                "payment_status": "paid"
+            },
+            {
+                "id": 52,
+                "nomor_transaksi": "PJ-20270101-APMP-0003",
+                "cashier_shift_id": 11,
+                "status": "completed",
+                "jenis_transaksi": "penjualan_bebas",
+                "grand_total": "30233.70",
+                "total_bayar": "30233.70",
+                "kembalian": "0.00",
+                "sisa_tagihan": "0.00",
+                "payment_status": "paid"
+            },
+            {
+                "id": 53,
+                "nomor_transaksi": "PJ-20270101-APMP-0004",
+                "cashier_shift_id": 11,
+                "status": "completed",
+                "jenis_transaksi": "penjualan_bebas",
+                "grand_total": "5094.90",
+                "total_bayar": "20000.00",
+                "kembalian": "14905.10",
+                "sisa_tagihan": "0.00",
+                "payment_status": "paid"
+            },
+            {
+                "id": 54,
+                "nomor_transaksi": "PJ-20270101-APMP-0005",
+                "cashier_shift_id": 11,
+                "status": "completed",
+                "jenis_transaksi": "penjualan_bebas",
+                "grand_total": "18113.54",
+                "total_bayar": "50000.00",
+                "kembalian": "31886.46",
+                "sisa_tagihan": "0.00",
+                "payment_status": "paid"
+            },
+            {
+                "id": 55,
+                "nomor_transaksi": "PJ-20270101-APMP-0006",
+                "cashier_shift_id": 11,
+                "status": "completed",
+                "jenis_transaksi": "penjualan_bebas",
+                "grand_total": "6673.35",
+                "total_bayar": "20000.00",
+                "kembalian": "13326.65",
+                "sisa_tagihan": "0.00",
+                "payment_status": "paid"
+            }
+        ],
+        "payments": [
+            {
+                "id": 50,
+                "penjualan_transaction_id": 50,
+                "finance_transaction_id": null,
+                "metode": "tunai",
+                "amount": "10000.00",
+                "reference_no": null,
+                "paid_at": "2027-01-01 01:06:06",
+                "received_by": 7,
+                "catatan": null,
+                "created_at": "2027-01-01 01:06:06",
+                "updated_at": "2027-01-01 01:06:06"
+            },
+            {
+                "id": 51,
+                "penjualan_transaction_id": 51,
+                "finance_transaction_id": null,
+                "metode": "instansi",
+                "amount": "100000.00",
+                "reference_no": null,
+                "paid_at": "2027-01-01 02:26:38",
+                "received_by": 7,
+                "catatan": null,
+                "created_at": "2027-01-01 02:26:38",
+                "updated_at": "2027-01-01 02:26:38"
+            },
+            {
+                "id": 52,
+                "penjualan_transaction_id": 52,
+                "finance_transaction_id": null,
+                "metode": "tunai",
+                "amount": "30233.70",
+                "reference_no": null,
+                "paid_at": "2027-01-01 02:36:53",
+                "received_by": 7,
+                "catatan": null,
+                "created_at": "2027-01-01 02:36:53",
+                "updated_at": "2027-01-01 02:36:53"
+            },
+            {
+                "id": 53,
+                "penjualan_transaction_id": 53,
+                "finance_transaction_id": null,
+                "metode": "tunai",
+                "amount": "20000.00",
+                "reference_no": null,
+                "paid_at": "2027-01-01 03:11:14",
+                "received_by": 7,
+                "catatan": null,
+                "created_at": "2027-01-01 03:11:14",
+                "updated_at": "2027-01-01 03:11:14"
+            },
+            {
+                "id": 54,
+                "penjualan_transaction_id": 54,
+                "finance_transaction_id": null,
+                "metode": "tunai",
+                "amount": "50000.00",
+                "reference_no": null,
+                "paid_at": "2027-01-01 03:24:41",
+                "received_by": 7,
+                "catatan": null,
+                "created_at": "2027-01-01 03:24:41",
+                "updated_at": "2027-01-01 03:24:41"
+            },
+            {
+                "id": 55,
+                "penjualan_transaction_id": 55,
+                "finance_transaction_id": null,
+                "metode": "tunai",
+                "amount": "20000.00",
+                "reference_no": null,
+                "paid_at": "2027-01-01 05:21:58",
+                "received_by": 7,
+                "catatan": null,
+                "created_at": "2027-01-01 05:21:58",
+                "updated_at": "2027-01-01 05:21:58"
+            }
+        ],
+        "movements": []
+    },
+    "proposed_after": {
+        "payment": {
+            "id": 51,
+            "metode": "tunai",
+            "amount": "100000.00"
+        },
+        "shift": {
+            "cash_sales": 120908.64,
+            "cash_in_total": 0,
+            "cash_out_total": 0,
+            "expected_cash": 620908.64,
+            "cash_difference": 91.36
+        },
+        "preserved_actual_cash": "621000.00",
+        "preserved_status": "closed"
+    },
+    "result": {
+        "committed_at_utc": "2027-01-01T13:20:53+00:00",
+        "payment": {
+            "id": 51,
+            "metode": "tunai",
+            "amount": "100000.00",
+            "updated_at": "2027-01-01T13:20:51.000000Z"
+        },
+        "shift": {
+            "id": 11,
+            "shift_number": "KS-20270101-001-0001",
+            "status": "closed",
+            "opening_amount": "500000.00",
+            "cash_sales": "120908.64",
+            "cash_in_total": "0.00",
+            "cash_out_total": "0.00",
+            "expected_cash": "620908.64",
+            "actual_cash": "621000.00",
+            "cash_difference": "91.36",
+            "opened_at": "2027-01-01T00:12:15.000000Z",
+            "closed_at": "2027-01-01T08:28:18.000000Z",
+            "updated_at": "2027-01-01T13:20:52.000000Z"
+        }
+    }
+}

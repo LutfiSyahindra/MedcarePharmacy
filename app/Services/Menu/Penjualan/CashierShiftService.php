@@ -304,20 +304,50 @@ class CashierShiftService
             ];
         }
 
-        $cashTendered = (float) PenjualanPaymentModel::query()
+        return $this->liveSummary($shift);
+    }
+
+    public function recalculate(CashierShiftModel $shift): CashierShiftModel
+    {
+        return DB::transaction(function () use ($shift) {
+            $shift = CashierShiftModel::query()->lockForUpdate()->findOrFail($shift->id);
+            $summary = $this->liveSummary($shift);
+
+            $shift->forceFill([
+                'cash_sales' => $summary['cash_sales'],
+                'cash_in_total' => $summary['cash_in_total'],
+                'cash_out_total' => $summary['cash_out_total'],
+                'expected_cash' => $summary['expected_cash'],
+                'cash_difference' => $summary['cash_difference'],
+            ])->save();
+
+            return $shift->fresh();
+        });
+    }
+
+    private function liveSummary(CashierShiftModel $shift): array
+    {
+        $cashPayments = PenjualanPaymentModel::query()
             ->where('metode', 'tunai')
-            ->whereHas('transaction', fn (Builder $query) => $query
-                ->where('cashier_shift_id', $shift->id)
-                ->whereIn('status', ['completed', 'cancelled']))
-            ->sum('amount');
-        $change = (float) PenjualanTransactionModel::query()
+            ->whereNull('finance_transaction_id')
+            ->selectRaw('penjualan_transaction_id, SUM(amount) as cash_tendered')
+            ->groupBy('penjualan_transaction_id');
+
+        // Kembalian hanya mengurangi tunai transaksi yang sama, paling banyak sebesar tunai diterima.
+        $cashSales = round((float) PenjualanTransactionModel::query()
+            ->joinSub($cashPayments, 'cash_payments', fn ($join) => $join
+                ->on('cash_payments.penjualan_transaction_id', '=', 'penjualan_transactions.id'))
             ->where('cashier_shift_id', $shift->id)
             ->whereIn('status', ['completed', 'cancelled'])
-            ->sum('kembalian');
-        $cashSales = round(max(0, $cashTendered - $change), 2);
+            ->sum(DB::raw('CASE
+                WHEN cash_payments.cash_tendered > penjualan_transactions.kembalian
+                THEN cash_payments.cash_tendered - penjualan_transactions.kembalian
+                ELSE 0 END')), 2);
         $cashIn = (float) $shift->movements()->where('type', 'cash_in')->sum('amount');
         $cashOut = (float) $shift->movements()->where('type', 'cash_out')->sum('amount');
         $expected = round((float) $shift->opening_amount + $cashSales + $cashIn - $cashOut, 2);
+        $actualCash = $shift->status === 'closed' && $shift->actual_cash !== null
+            ? (float) $shift->actual_cash : null;
 
         return [
             'opening_amount' => (float) $shift->opening_amount,
@@ -325,8 +355,8 @@ class CashierShiftService
             'cash_in_total' => round($cashIn, 2),
             'cash_out_total' => round($cashOut, 2),
             'expected_cash' => $expected,
-            'actual_cash' => null,
-            'cash_difference' => null,
+            'actual_cash' => $actualCash,
+            'cash_difference' => $actualCash !== null ? round($actualCash - $expected, 2) : null,
             'transaction_count' => $shift->transactions()->where('status', 'completed')->count(),
         ];
     }

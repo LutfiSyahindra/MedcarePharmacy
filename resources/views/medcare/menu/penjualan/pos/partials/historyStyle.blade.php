@@ -800,6 +800,30 @@
         .history-hero p { font-size: .82rem; }
     }
 
+    .history-correction-toolbar { display: flex; justify-content: flex-end; margin-top: 16px; }
+    .history-correction-toolbar [hidden], .history-correction-form[hidden] { display: none !important; }
+    .history-correction-form { margin-top: 16px; padding: 18px; border: 1px solid #d8e2ee; border-radius: 12px; background: #f8fafc; }
+    .history-correction-form p, .history-correction-notice { color: #5c6d82; font-size: .8rem; line-height: 1.6; }
+    .history-correction-payment { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 1fr); align-items: center; gap: 16px; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid #e0e7ef; }
+    .history-correction-payment label { display: flex; flex-direction: column; gap: 4px; margin: 0; font-size: .85rem; }
+    .history-correction-payment small { color: #64748b; font-size: .75rem; }
+    .history-correction-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+    .history-correction-actions .btn, .history-correction-toolbar .btn { display: inline-flex; align-items: center; gap: 6px; }
+    .history-correction-shift { display: flex; flex-wrap: wrap; gap: 8px 20px; padding-top: 14px; margin-top: 16px; border-top: 1px solid #e0e7ef; font-size: .75rem; color: #52647b; }
+    .history-correction-shift > strong { flex-basis: 100%; color: #233750; }
+    .history-correction-notice { margin: 14px 0 0; }
+    .history-correction-log { padding: 14px 0; border-top: 1px solid #e0e7ef; font-size: .8rem; }
+    .history-correction-log:first-of-type { border-top: 0; padding-top: 0; }
+    .history-correction-log > div { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .history-correction-log small { color: #64748b; }
+    .history-correction-log ul { margin: 10px 0; padding-left: 20px; }
+    .history-correction-log li span { margin-left: 8px; color: #64748b; }
+    .history-correction-log p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+    @media (max-width: 480px) {
+        .history-correction-payment { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    }
+
     @media (prefers-reduced-motion: reduce) {
         .history-summary-card,
         .history-row-action,

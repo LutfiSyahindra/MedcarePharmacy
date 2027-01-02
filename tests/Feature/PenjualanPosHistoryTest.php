@@ -214,7 +214,44 @@ class PenjualanPosHistoryTest extends TestCase
             'obat_id' => $medicine->id,
             'qty' => 1,
             'harga_jual_pilihan' => 9590.5,
-        ]))->assertOk()->assertJsonPath('harga_jual', 9590.5);
+        ]))->assertOk()
+            ->assertJsonPath('harga_jual', 9590.5)
+            ->assertJsonPath('allocations.0.diskon_persen', 14.5)
+            ->assertJsonPath('allocations.0.diskon_untuk', 'pasien')
+            ->assertJsonPath('allocations.0.harga_jual_sebelum_diskon', 11200)
+            ->assertJsonPath('allocations.0.subtotal_sebelum_diskon', 11200);
+
+        foreach ($cases as [$recipient, $discount, $price, $originalPrice]) {
+            $this->getJson(route('penjualan.pos.quote', [
+                'branch_id' => $this->branch->id,
+                'obat_id' => $medicine->id,
+                'qty' => 2,
+                'harga_jual_pilihan' => $price,
+            ]))->assertOk()
+                ->assertJsonPath('harga_jual', $price)
+                ->assertJsonPath('subtotal_gross', fn ($value) => abs((float) $value - $price * 2) < 0.001)
+                ->assertJsonPath('allocations.0.diskon_persen', $discount)
+                ->assertJsonPath('allocations.0.diskon_untuk', $recipient)
+                ->assertJsonPath('allocations.0.subtotal_sebelum_diskon', $originalPrice !== null ? $originalPrice * 2 : null);
+        }
+
+        $box = SatuansModel::create(['kode' => 'BOX-DISKON-POS', 'nama' => 'Box', 'is_active' => true]);
+        KonversiSatuanModel::create(['obat_id' => $medicine->id, 'satuan_id' => $box->id, 'konversi' => 5, 'is_default' => false]);
+        $this->getJson(route('penjualan.pos.quote', [
+            'branch_id' => $this->branch->id, 'obat_id' => $medicine->id,
+            'satuan_id' => $box->id, 'qty' => 1, 'harga_jual_pilihan' => 9590.5,
+        ]))->assertOk()
+            ->assertJsonPath('harga_jual', 47952.5)
+            ->assertJsonPath('allocations.0.qty_stok', 5)
+            ->assertJsonPath('allocations.0.subtotal_sebelum_diskon', 56000);
+
+        $this->postJson(route('penjualan.pos.draft'), [
+            'branch_id' => $this->branch->id, 'jenis_transaksi' => 'penjualan_bebas',
+            'details' => [['obat_id' => $medicine->id, 'satuan_id' => $unit->id, 'qty' => 2, 'harga_jual_pilihan' => 9590.5]],
+        ])->assertOk()
+            ->assertJsonPath('transaction.grand_total', 19181)
+            ->assertJsonPath('transaction.details.0.batch_summary.0.diskon_persen', 14.5)
+            ->assertJsonPath('transaction.details.0.batch_summary.0.subtotal_sebelum_diskon', 22400);
     }
 
     public function test_product_search_and_draft_honor_selected_price_for_same_batch_layers(): void

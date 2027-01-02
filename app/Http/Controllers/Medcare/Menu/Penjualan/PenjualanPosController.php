@@ -9,6 +9,7 @@ use App\Models\Menu\Penjualan\PenjualanTransactionModel;
 use App\Models\PatientModel;
 use App\Services\Menu\Penjualan\CashierShiftService;
 use App\Services\Menu\Penjualan\PenjualanPosService;
+use App\Services\Menu\Penjualan\PosPaymentCorrectionService;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -18,7 +19,8 @@ class PenjualanPosController extends Controller
 {
     public function __construct(
         private readonly PenjualanPosService $posService,
-        private readonly CashierShiftService $cashierShiftService
+        private readonly CashierShiftService $cashierShiftService,
+        private readonly PosPaymentCorrectionService $paymentCorrections
     ) {}
 
     public function index(Request $request)
@@ -48,6 +50,7 @@ class PenjualanPosController extends Controller
     {
         return view('medcare.menu.penjualan.pos.history', [
             'transactionTypes' => PenjualanPosService::TRANSACTION_TYPES,
+            'paymentMethods' => PenjualanPosService::PAYMENT_METHODS,
             'branches' => BranchModel::query()
                 ->whereIn('id', $this->posService->transactionBranchIds())
                 ->orderBy('name')
@@ -299,6 +302,26 @@ class PenjualanPosController extends Controller
         ]);
     }
 
+    public function correctPayments(Request $request, $id)
+    {
+        $transaction = $this->findScopedTransaction($id);
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:1000'],
+            'payments' => ['required', 'array', 'min:1', 'max:50'],
+            'payments.*' => ['required', 'array:id,metode,expected_metode'],
+            'payments.*.id' => ['required', 'integer', 'min:1', 'distinct'],
+            'payments.*.metode' => ['required', Rule::in(array_keys(PenjualanPosService::PAYMENT_METHODS))],
+            'payments.*.expected_metode' => ['required', Rule::in(array_keys(PenjualanPosService::PAYMENT_METHODS))],
+        ]);
+        $transaction = $this->paymentCorrections->correct($transaction, $validated);
+
+        return response()->json([
+            'status' => 'success',
+            'message' => 'Metode pembayaran dikoreksi dan ringkasan shift berhasil diperbarui.',
+            'transaction' => $this->transactionPayload($transaction),
+        ]);
+    }
+
     private function validatedTransactionPayload(Request $request, bool $draft): array
     {
         if ($request->filled('customer_phone')) {
@@ -420,10 +443,19 @@ class PenjualanPosController extends Controller
         $transaction->loadMissing([
             'details.obat.satuan',
             'details.obat.konversiSatuan.satuan',
+            'payments',
+            'cashierShift',
         ]);
+        $corrections = collect();
+        if ($this->paymentCorrections->isAvailable()) {
+            $transaction->loadMissing('paymentCorrections.correctedBy');
+            $corrections = $transaction->paymentCorrections;
+        }
         $hasActiveSalesReturn = $transaction->salesReturns()
             ->whereIn('status', ['draft', 'posted'])
             ->exists();
+        $correctionUnavailableReason = $this->paymentCorrections->unavailableReason($transaction);
+        $timezone = $transaction->branch?->operational_timezone ?: CashierShiftService::DEFAULT_TIMEZONE;
 
         return [
             'id' => $transaction->id,
@@ -436,6 +468,18 @@ class PenjualanPosController extends Controller
             'status' => $transaction->status,
             'payment_status' => $transaction->payment_status,
             'has_active_sales_return' => $hasActiveSalesReturn,
+            'can_correct_payments' => $correctionUnavailableReason === null,
+            'payment_correction_unavailable_reason' => $correctionUnavailableReason,
+            'cashier_shift' => $this->cashierShiftService->payload($transaction->cashierShift),
+            'payment_corrections' => $corrections->map(fn ($correction) => [
+                'id' => $correction->id,
+                'reason' => $correction->reason,
+                'changes' => $correction->changes,
+                'shift_before' => $correction->shift_before,
+                'shift_after' => $correction->shift_after,
+                'corrected_by' => $correction->correctedBy?->name ?? 'Pengguna tidak tersedia',
+                'corrected_at' => $correction->created_at?->copy()->setTimezone($timezone)->format('d/m/Y H:i'),
+            ])->values()->all(),
             'can_cancel' => in_array($transaction->status, ['draft', 'completed'], true) && ! $hasActiveSalesReturn,
             'can_print_labels' => $this->canPrintLabels($transaction),
             'labels_url' => $this->canPrintLabels($transaction)
@@ -519,6 +563,9 @@ class PenjualanPosController extends Controller
                 'reference_no' => $payment->reference_no,
                 'catatan' => $payment->catatan,
                 'paid_at' => optional($payment->paid_at)->format('Y-m-d H:i'),
+                'can_correct' => $correctionUnavailableReason === null
+                    && $payment->finance_transaction_id === null && (float) $payment->amount > 0,
+                'is_finance_settlement' => $payment->finance_transaction_id !== null,
             ])->values()->all(),
         ];
     }

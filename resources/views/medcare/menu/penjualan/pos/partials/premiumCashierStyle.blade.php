@@ -450,6 +450,10 @@
     .pos-premium .pos-cart-table thead th { padding-top: 9px; padding-bottom: 9px; color: #7a8595; border-bottom: 1px solid #e7ebef; background: #f7f8fa; font-size: .57rem; }
     .pos-premium .pos-cart-table tbody tr:not(.pos-cart-empty-row) td { border-color: #e7eaee; background: #fff; box-shadow: none; }
     .pos-premium .pos-cart-table tbody tr:not(.pos-cart-empty-row):hover td { border-color: #d8dee6; background: #fafbfc; }
+    .pos-premium .pos-cart-price-stack { display: grid; gap: 3px; }
+    .pos-premium .pos-cart-original-price { color: #8b95a5; font-size: .72rem; line-height: 1.35; }
+    .pos-premium .pos-cart-discount-summary { display: grid; gap: 2px; color: #087c5b; font-size: .68rem; font-weight: 600; line-height: 1.4; white-space: normal; }
+    .pos-premium .pos-cart-discount-summary > span { font-weight: 700; }
     .pos-premium .pos-cart-empty { min-height: 190px; gap: 6px; }
     .pos-premium .pos-cart-empty-visual { color: #5266cd; background: var(--cashier-accent-soft); box-shadow: none; }
     .pos-premium .pos-cart-empty > strong { color: var(--cashier-ink); font-size: .82rem; }
