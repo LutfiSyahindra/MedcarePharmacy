@@ -167,6 +167,21 @@ class PenjualanPosService
                     ->orWhereHas('rakPenyimpanan', fn ($query) => $query->where('nama', 'like', $like)->orWhere('kode', 'like', $like))
                     ->orWhereHas('stokBatches', fn ($query) => $query->where('no_batch', 'like', $like));
             });
+
+            $normalizedSearch = mb_strtolower($search);
+            $query->orderByRaw(
+                'CASE
+                    WHEN LOWER(kode_obat) = ? OR LOWER(nama_obat) = ? THEN 0
+                    WHEN LOWER(kode_obat) LIKE ? OR LOWER(nama_obat) LIKE ? THEN 1
+                    WHEN LOWER(kode_obat) LIKE ? OR LOWER(nama_obat) LIKE ? THEN 2
+                    ELSE 3
+                END',
+                [
+                    $normalizedSearch, $normalizedSearch,
+                    $normalizedSearch.'%', $normalizedSearch.'%',
+                    '%'.$normalizedSearch.'%', '%'.$normalizedSearch.'%',
+                ]
+            );
         }
 
         return $query
