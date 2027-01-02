@@ -661,6 +661,23 @@
         display: block;
     }
 
+    .stock-discount-preview-table {
+        max-height: 340px;
+        overflow: auto;
+    }
+
+    .stock-discount-form {
+        display: flex;
+        flex-direction: column;
+        min-height: 0;
+        overflow: hidden;
+    }
+
+    .stock-discount-preview-table table {
+        min-width: 850px;
+        font-size: .8rem;
+    }
+
     .stock-unit-line {
         color: #0f766e;
         line-height: 1.5;

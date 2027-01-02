@@ -12,6 +12,7 @@
 @section("content")
     <div class="stock-page">
         @include("medcare.menu.stok.modalMutasi")
+        @include("medcare.menu.stok.modalDiscount")
 
         <nav class="page-breadcrumb">
             <ol class="breadcrumb">
@@ -42,6 +43,10 @@
                     Stock Opname
                 </a>
                 @unless ($stockOpnameReadOnly)
+                    <button type="button" class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#stockDiscountModal">
+                        <i class="mdi mdi-sale-outline"></i>
+                        Atur Diskon Barang Terposting
+                    </button>
                     <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#mutasiStokModal">
                         <i class="mdi mdi-plus-circle-outline"></i>
                         Catat Mutasi

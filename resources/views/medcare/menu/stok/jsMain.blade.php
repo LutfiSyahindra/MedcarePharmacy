@@ -1182,5 +1182,6 @@
                 }
             });
         });
+        @include('medcare.menu.stok.jsDiscount')
     });
 </script>

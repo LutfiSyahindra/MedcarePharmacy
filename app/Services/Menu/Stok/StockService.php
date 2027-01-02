@@ -23,6 +23,7 @@ use App\Services\Settings\Margins\MarginsService;
 use App\Support\BranchAccess;
 use App\Support\MarginPriceHistory;
 use App\Support\SaleUnitPricing;
+use App\Support\StockDiscountRecipient;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +65,7 @@ class StockService
             // Harga beli stok sudah ditetapkan neto atau bruto saat posting.
             // Batch tidak boleh mengurangi diskon yang sama untuk kedua kalinya.
             'diskon' => $discountAlreadyResolved ? 0 : ($detail->diskon ?? 0),
+            ...($discountAlreadyResolved ? ['diskon_untuk' => $penerimaan->diskon_untuk] : []),
             'ppn' => $detail->ppn ?? 0,
             'jenis_mutasi' => 'masuk',
             'tanggal_mutasi' => $penerimaan->posted_at ?: now(),
@@ -172,6 +174,7 @@ class StockService
                 'margin_id' => $batch->margin_id,
                 'margin_factor' => $batch->margin_factor,
                 'harga_jual_satuan' => $batch->harga_jual_satuan,
+                'diskon_untuk' => $batch->diskon_untuk,
             ]);
             $detail->stok_batch_id = $movement->stok_batch_id;
             $adjusted[$detail->id] = true;
@@ -654,7 +657,7 @@ class StockService
         $batch->loadMissing('latestPostedReceiptDetail.penerimaanBarang');
         $detail = $batch->latestPostedReceiptDetail;
         $diskon = $this->discountPercent($detail?->diskon ?? $batch->diskon ?? 0);
-        $diskonUntuk = $detail ? ($detail->penerimaanBarang?->diskon_untuk ?: 'pasien') : null;
+        $diskonUntuk = StockDiscountRecipient::forBatch($batch);
         $diskonJual = $diskonUntuk === 'apotek' ? 0 : $diskon;
         $hargaJual = max(0, round((float) ($batch->harga_jual ?? 0), 2));
         $biayaLain = max(0, (float) ($batch->biaya_lain ?? 0));
@@ -765,6 +768,9 @@ class StockService
             }
             $batch->diskon = $diskon;
             $batch->ppn = $ppn;
+            if (array_key_exists('diskon_untuk', $payload)) {
+                $batch->diskon_untuk = $payload['diskon_untuk'];
+            }
             $hargaJual = $this->optionalPrice($payload['harga_jual'] ?? null);
 
             if ($hargaJual !== null) {
@@ -943,8 +949,10 @@ class StockService
                 || (int) $batch->margin_id === (int) $payload['margin_id'];
             $unitPricesMatch = ! array_key_exists('harga_jual_satuan', $payload)
                 || ($batch->harga_jual_satuan ?? []) == ($payload['harga_jual_satuan'] ?? []);
+            $recipientMatches = ! $separateCostLayer || ! array_key_exists('diskon_untuk', $payload) || (float) $batch->qty <= 0
+                || StockDiscountRecipient::forBatch($batch) === $payload['diskon_untuk'];
 
-            if ($isInbound && (! $discountMatches || ! $taxMatches || ! $purchaseCostMatches || ! $otherCostMatches || ! $sellingPriceMatches || ! $marginMatches || ! $unitPricesMatch)) {
+            if ($isInbound && (! $discountMatches || ! $taxMatches || ! $purchaseCostMatches || ! $otherCostMatches || ! $sellingPriceMatches || ! $marginMatches || ! $unitPricesMatch || ! $recipientMatches)) {
                 return $this->resolveInboundBatchByIdentity(
                     $payload,
                     $obat,
@@ -1028,8 +1036,14 @@ class StockService
                 ->where(fn ($margins) => $margins->where('margin_id', $payload['margin_id'])->orWhere('qty', '<=', 0)))
             ->lockForUpdate();
 
-        $batch = array_key_exists('harga_jual_satuan', $payload)
-            ? $query->get()->first(fn ($candidate) => ($candidate->harga_jual_satuan ?? []) == ($payload['harga_jual_satuan'] ?? []))
+        $matchRecipient = $matchCost && array_key_exists('diskon_untuk', $payload);
+        if ($matchRecipient) {
+            $query->with('latestPostedReceiptDetail.penerimaanBarang');
+        }
+        $batch = array_key_exists('harga_jual_satuan', $payload) || $matchRecipient
+            ? $query->get()->first(fn ($candidate) =>
+                (! array_key_exists('harga_jual_satuan', $payload) || ($candidate->harga_jual_satuan ?? []) == ($payload['harga_jual_satuan'] ?? []))
+                && (! $matchRecipient || (float) $candidate->qty <= 0 || StockDiscountRecipient::forBatch($candidate) === $payload['diskon_untuk']))
             : $query->first();
 
         if ($batch) {
@@ -1046,6 +1060,7 @@ class StockService
             'biaya_lain' => $otherCost,
             'harga_jual' => 0,
             'harga_jual_satuan' => $payload['harga_jual_satuan'] ?? null,
+            'diskon_untuk' => $payload['diskon_untuk'] ?? null,
             'diskon' => $diskon,
             'ppn' => $ppn,
             'last_movement_at' => $tanggalMutasi,

@@ -119,10 +119,14 @@ class PurchaseOrderConversionSyncService
 
     private function stockPurchasePrice(PenerimaanBarangModel $receipt, PenerimaanBarangDetailModel $detail, float $stockQty, int $factor): float
     {
+        $batchRecipient = $detail->stok_batch_id
+            ? DB::table('stok_batches')->where('id', $detail->stok_batch_id)->lockForUpdate()->value('diskon_untuk')
+            : null;
+        $recipient = $batchRecipient ?: $receipt->diskon_untuk;
         if ($stockQty <= 0) {
             return 0;
         }
-        if (! in_array($receipt->diskon_untuk, ['pasien', 'apotek'], true) || ($receipt->status !== 'posted' && ! $receipt->posted_at)) {
+        if (! in_array($recipient, ['pasien', 'apotek'], true) || ($receipt->status !== 'posted' && ! $receipt->posted_at)) {
             return round((float) $detail->harga_beli / $factor, 2);
         }
 
@@ -130,7 +134,7 @@ class PurchaseOrderConversionSyncService
         if ($subtotal <= 0) {
             $subtotal = (float) $detail->qty_diterima * (float) $detail->harga_beli;
         }
-        if ($receipt->diskon_untuk === 'pasien') {
+        if ($recipient === 'pasien') {
             $discount = (float) $detail->nilai_diskon;
             if ($discount <= 0) {
                 $discount = TieredDiscount::discountAmount($subtotal, $detail->diskon_1, $detail->diskon_2, $detail->diskon_3);

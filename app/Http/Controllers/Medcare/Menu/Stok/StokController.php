@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Medcare\Menu\Stok;
 
 use App\Http\Controllers\Controller;
+use App\Models\BranchModel;
 use App\Models\MasterObatModel;
 use App\Models\Menu\Stok\KartuStokModel;
 use App\Models\Menu\Stok\RiwayatHargaModel;
@@ -35,6 +36,7 @@ class StokController extends Controller
         return view('medcare.menu.stok.stok', [
             'stockOpnameReadOnly' => (bool) $request->attributes->get('stock_opname_read_only', false),
             'activeStockOpname' => $request->attributes->get('active_stock_opname'),
+            'discountBranches' => BranchModel::whereIn('id', BranchAccess::userBranchIds())->orderBy('name')->get(['id', 'name']),
         ]);
     }
 

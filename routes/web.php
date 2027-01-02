@@ -34,6 +34,7 @@ use App\Http\Controllers\Medcare\Menu\Penjualan\ReturPenjualanController;
 use App\Http\Controllers\Medcare\Menu\Penjualan\SalesTargetController;
 use App\Http\Controllers\Medcare\Menu\Stok\StockOpnameController;
 use App\Http\Controllers\Medcare\Menu\Stok\StokController;
+use App\Http\Controllers\Medcare\Menu\Stok\StockDiscountRecipientController;
 use App\Http\Controllers\Medcare\Notifikasi\MainController;
 use App\Http\Controllers\Medcare\Settings\ApotekProfile\ApotekProfileController;
 use App\Http\Controllers\Medcare\Settings\Auth\PermissionsController;
@@ -539,6 +540,9 @@ Route::middleware('auth')->group(function () {
             Route::get('/stok/batch-options/{obatId}', [StokController::class, 'batchOptions'])->name('stok.batchOptions');
             Route::put('/stok/batch/{id}/harga-jual', [StokController::class, 'updateBatchHargaJual'])->name('stok.batch.updateHargaJual');
             Route::post('/stok/mutasi/store', [StokController::class, 'storeMutation'])->name('stok.mutasi.store');
+            Route::get('/stok/diskon/reference-options', [StockDiscountRecipientController::class, 'references'])->name('stok.discount.references');
+            Route::post('/stok/diskon/preview', [StockDiscountRecipientController::class, 'preview'])->name('stok.discount.preview');
+            Route::put('/stok/diskon/apply', [StockDiscountRecipientController::class, 'apply'])->name('stok.discount.apply');
 
             Route::get('/kartu-stok', [StokController::class, 'kartuStok'])->name('kartuStok.kartuStok');
             Route::get('/kartu-stok/table', [StokController::class, 'kartuTable'])->name('kartuStok.table');

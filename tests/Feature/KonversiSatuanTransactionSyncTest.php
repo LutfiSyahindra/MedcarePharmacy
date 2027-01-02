@@ -267,6 +267,27 @@ class KonversiSatuanTransactionSyncTest extends TestCase
         $this->assertEquals(40, $batch->qty);
     }
 
+    public function test_corrected_discount_recipient_survives_a_later_conversion_correction(): void
+    {
+        [$order, $poDetail] = $this->order();
+        [$receipt, $detail] = $this->receipt($order, $poDetail, 'posted');
+        $scope = [
+            'branch_id' => $this->branch->id, 'tingkat' => 'obat', 'reference_ids' => [$this->medicine->id],
+            'diskon_untuk' => 'apotek', 'alasan' => 'Koreksi penerima diskon',
+        ];
+        $preview = $this->postJson(route('stok.discount.preview'), $scope)->assertOk();
+        $this->putJson(route('stok.discount.apply'), $scope + ['preview_token' => $preview->json('preview_token')])->assertOk();
+        $this->assertEquals(100, $detail->fresh()->stokBatch->harga_beli);
+
+        $this->save(20)->assertOk();
+
+        $batch = $detail->fresh()->stokBatch;
+        $this->assertEquals(50, $batch->harga_beli);
+        $this->assertEquals('apotek', $batch->diskon_untuk);
+        $this->assertEquals(40, $batch->qty);
+        $this->assertEquals('pasien', $receipt->fresh()->diskon_untuk);
+    }
+
     public function test_shared_receipts_are_reconciled_together_when_reducing_a_partially_consumed_batch(): void
     {
         [$order, $poDetail] = $this->order();
